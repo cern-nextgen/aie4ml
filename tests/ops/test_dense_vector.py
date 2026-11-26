@@ -75,16 +75,15 @@ SPLIT = {
 }
 
 
-@pytest.mark.parametrize('part, rows', [(AIE1_PART, 2), (PART, 2), (MLV2_PART, 4)], ids=PARTS.keys())
-def test_one_sample_takes_one_row_block(tmp_path, part, rows):
-    """The fewest rows of a microtile a Dense of the same microtile reads directly: the chain stays direct. A batch
-    takes no vector kernel."""
+@pytest.mark.parametrize('part', PARTS.values(), ids=PARTS.keys())
+def test_one_sample_takes_one_row_block(tmp_path, part):
+    """One sample is one microtile of rows, which a Dense of the same microtile reads directly: the chain stays
+    direct. A batch takes no vector kernel."""
     ctx = lower(_mlp(), tmp_path / 'one', SPLIT, part=part)
     for name in ('d0_aie', 'd1_aie', 'd2_aie'):
         inst = ctx.ir.execution.get(name)
         assert inst.variant.variant_id == 'dense.b.r.vector.v1'
-        assert inst.config.microtiling.microtile_m == rows
-        assert inst.port_views[inst.inputs[0].tensor].full[0] == rows
+        assert inst.port_views[inst.inputs[0].tensor].full[0] == inst.config.microtiling.microtile_m
     assert {('d0_aie', 'd1_aie'), ('d1_aie', 'd2_aie')} <= direct_edges(ctx) and ctx.ir.physical.plan['buffers'] == []
 
     batch = lower(_mlp(rows=8), tmp_path / 'eight', SPLIT, part=part)

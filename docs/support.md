@@ -25,9 +25,9 @@ most 5% higher where its interval is at least 5% lower and saves at least twice 
 `'throughput'`, the two swapped), the one saving most for what it spends. It weighs the designs it placed already and
 builds more only within `SearchBuilds`. The lowering prints the trade it made; `Tradeoff: False` keeps the fastest.
 
-All rank designs by their estimated cycles. AIE-MLv2 ships a cost model calibrated against the AIE compiler and
-simulator (`aie4ml-calibrate`): each kernel's cycles from its compiled loops, a chain's from its cascade accesses, each
-hand-over's from its bytes and the setups fitted on that generation, composed over the placed design inference by
+All rank designs by their estimated cycles. AIE-ML and AIE-MLv2 ship a cost model calibrated against the AIE compiler
+and simulator (`aie4ml-calibrate`): each kernel's cycles from its compiled loops, a chain's from its cascade accesses,
+each hand-over's from its bytes and the setups fitted on that generation, composed over the placed design inference by
 inference. A kernel it does not cover (another generation, a variant not calibrated, a shape outside the fit, a kernel
 source changed since) takes the analytic estimate, its multiply-accumulates or loads, which only ranks: the lowering
 names those layers, and `aie_pipeline.json` (`timing.analytic`) says why.

@@ -219,10 +219,10 @@ def test_a_sum_shifts_by_the_lanes_only(tmp_path):
     [
         (MLV2_PART, {}, (4, 8)),
         (MLV2_PART, {'phi1': microtiling(4, 8, 8)}, (2, 4)),
-        (PART, {}, (2, 4)),
+        (PART, {'phi1': microtiling(4, 8, 8)}, (2, 4)),
         (AIE1_PART, AIE1_INPUT, (2, 2)),
     ],
-    ids=['AIE-MLv2', 'AIE-MLv2 4x8x8', 'AIE-ML', 'AIE1'],
+    ids=['AIE-MLv2', 'AIE-MLv2 4x8x8', 'AIE-ML 4x8x8', 'AIE1'],
 )
 def test_the_kernel_steps_through_whole_groups(tmp_path, part, directives, blocks):
     """64 rows a group take the 4x2 block on AIE-MLv2 (32 rows a step), two 4-row microtiles a step on AIE-ML and two

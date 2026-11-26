@@ -205,12 +205,13 @@ def test_the_graph_as_given_and_with_its_projections_absorbed_build_in_one_order
 
 
 def test_a_dense_padded_head_dimension_hands_over_directly(tmp_path):
-    """Q split like the queries: the Dense's 4x8 microtiles and its head dimension padded to 16 columns are read in its
+    """Q split like the queries: the Dense's microtiles and its head dimension padded to 16 columns are read in its
     memory, the zero columns as more of the head dimension."""
     ctx = lower(_head(32, 8), tmp_path, CASES['aie-ml-padded-head-dim'][3], part=AIE_ML)
     inst = ctx.ir.execution.get('attn_aie')
     q = input_tensor_for_role(inst.node, 'q').name
-    assert inst.config.columns == 16 and inst.config.io_views[q].microtile.outer == 4
+    rows = ctx.ir.execution.get('q_aie').config.microtiling.microtile_m
+    assert inst.config.columns == 16 and inst.config.io_views[q].microtile.outer == rows
     assert ('q_aie', 'attn_aie') in direct_edges(ctx) and q not in memtiles(ctx)
 
 
