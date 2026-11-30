@@ -165,6 +165,9 @@ def _placement(ctx, buffers) -> Dict[str, Tile]:
 
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
+    # every constraint in the relaxation: its bound proves the best placement in well under a second, where the default
+    # level leaves it unproven at the end of the time
+    solver.parameters.linearization_level = 2
     solver.parameters.max_deterministic_time = _SOLVE_TIME
     status = solver.Solve(model)
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
