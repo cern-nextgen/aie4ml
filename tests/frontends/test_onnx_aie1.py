@@ -586,22 +586,17 @@ def test_aie1_direct_boundaries_publish_linear_io_and_dma_accesses(tmp_path):
     assert '{ -1, 0, 2, 0, 3 }' in parameters
 
 
-def test_aie1_linear_add_keeps_concrete_dma_accesses(tmp_path):
+def test_aie1_linear_add_moves_its_buffers_without_access_patterns(tmp_path):
+    """Each port moves its whole buffer in buffer order: no access pattern constrains its DMA, which would take a
+    descriptor's wrap past AIE1's 255 words from 1 KB on."""
     aie_model = _run_pipeline(_add_model(), tmp_path, project='aie1_add')
     inst = aie_model.context.ir.execution.get('add_aie')
     plan = aie_model.context.ir.physical.plan
 
     assert inst.config.accumulator_tag == 'acc48'
     assert plan['buffers'] == []
-    assert [item['endpoint'] for item in plan['kernel_write_accesses']] == [
-        'add_aie.kk[0].in[0]',
-        'add_aie.kk[0].in[1]',
-    ]
-    assert [item['endpoint'] for item in plan['kernel_read_accesses']] == ['add_aie.kk[0].out[0]']
-    assert all(
-        item['descriptor']['storage_layout'] == 'linear'
-        for item in (*plan['kernel_write_accesses'], *plan['kernel_read_accesses'])
-    )
+    assert plan['kernel_write_accesses'] == [] and plan['kernel_read_accesses'] == []
+    assert all(port['descriptor']['storage_layout'] == 'linear' for port in plan['io_ports'])
 
 
 def test_aie1_tiled_normalization_chain_uses_direct_acc48_kernels(tmp_path):

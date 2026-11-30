@@ -40,7 +40,8 @@ def describes_natural_order(desc: Dict[str, Any]) -> bool:
             return False
         elif step.wrap > 1 and step.stride != 1:  # one tile never uses its stride
             return False
-    return sorted(walked) == list(walked)
+    moving = [dim for dim, step in walked.items() if step.wrap > 1]  # a step of one wrap moves nothing
+    return moving == sorted(moving)
 
 
 def boundary_access_descriptor(
