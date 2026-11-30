@@ -664,9 +664,10 @@ def _fit_transport(plan: Plan, evidence: Evidence, threads: int, fitted: Path, c
     # the first calibrated choice with two handoff models the cost model estimates
     handoffs, refused = [], {}
     choices = {json.dumps(choice, sort_keys=True): choice for choice in plan.choices.values()}
+    device, _ = resolve_device(plan.part, {})
     for choice in choices.values():
         usable = []
-        for name, (model, directives, feeds) in transport.models(plan.variant, choice).items():
+        for name, (model, directives, feeds) in transport.models(plan.variant, choice, device).items():
             refused[name] = covered(name, model, directives)
             if refused[name] is None:
                 usable.append({'name': name, 'model': model, 'directives': directives, 'feeds': feeds, 'kernels': []})
