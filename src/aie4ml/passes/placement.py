@@ -451,13 +451,14 @@ def _build_graph(ctx, col_offset: int, row_offset: int) -> GraphSpec:
                 int(placement_hint['col']) - col_offset,
                 int(placement_hint['row']) - row_offset,
             )
+        cycles, interval = cost.call(inst)
         specs[inst.name] = NodeSpec(
             name=inst.name,
             rect=instance_rect(inst, row_offset),
             anchor=anchor,
             outputs=frozenset(binding.group for binding in inst.ports.outputs.values()),
-            cycles=cost.cycles(inst),
-            interval=cost.interval(inst),
+            cycles=cycles,
+            interval=interval,
             arrival=boundary[inst.name][0],
             departure=boundary[inst.name][1],
         )

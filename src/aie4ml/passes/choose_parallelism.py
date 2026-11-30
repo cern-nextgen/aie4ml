@@ -632,8 +632,7 @@ class _Search:
                 target = converter.outputs[0]
                 self.values.setdefault(target, ExecutionValue(target, producer=converter.name))
             tiles = sum(kernel.config.parallelism.tiles for kernel in kernels)
-            cycles = tuple(self.costs.cycles(kernel) for kernel in kernels)
-            intervals = tuple(self.costs.interval(kernel) for kernel in kernels)
+            cycles, intervals = zip(*(self.costs.call(kernel) for kernel in kernels))
             resolved = (tuple(kernels), tiles, cycles, intervals)
         except ConfigRefused as refusal:
             self.refusals[node.name][str(refusal)] += 1

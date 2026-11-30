@@ -59,16 +59,12 @@ class Costs:
             by_level[level] = [Chain(blocks, timelines, wrappers) for blocks in names]
         return by_level
 
-    def cycles(self, inst) -> int:
-        """One call of the instance's kernels, from its first stage starting to its last finishing, at the point
-        estimate: the latency it adds."""
+    def call(self, inst) -> Tuple[int, int]:
+        """One call of the instance's kernels at the point estimate: the latency it adds, from its first stage
+        starting to its last finishing, and its steady cycles per call as `design.timing` times its chains, no more
+        than that latency, which a chain's fill lengthens."""
         chain = self.chains(inst)['cycles'][0]
-        return round(first_call(chain.timelines, chain.wrappers, self.link))
-
-    def interval(self, inst) -> int:
-        """The instance's steady cycles per call at the point estimate, as `design.timing` times its chains: no more
-        than `cycles`, which a chain's fill lengthens."""
-        return round(self.chains(inst)['cycles'][0].interval(self.link))
+        return round(first_call(chain.timelines, chain.wrappers, self.link)), round(chain.interval(self.link))
 
     def uncalibrated(self, instances) -> Dict[str, Tuple[str, ...]]:
         """The instances the analytic estimate times, by why the cost model does not."""

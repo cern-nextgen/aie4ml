@@ -146,11 +146,8 @@ def _schedule(inst) -> Dict[str, Any]:
         return {'coordinate': None, 'group': None, 'features': None, 'trips': None, 'defaults': {}}
     params = _flat(_canonical(inst.variant.kernel_params(inst.node, inst.config)))
     features = {path: int(params[path]) for path in spec.features if path in params}
-    group = {
-        path: value
-        for path, value in params.items()
-        if path not in features and not any(_under(path, pattern) for pattern in (*NOT_CODE, *spec.not_code))
-    }
+    not_code = (*NOT_CODE, *spec.not_code)
+    group = {path: value for path, value in params.items() if path not in features and _sets_code(path, not_code)}
     return {
         'coordinate': json.dumps({**group, **features}, sort_keys=True),
         'group': json.dumps(group, sort_keys=True),
@@ -182,6 +179,11 @@ def _flat(value: Any, path: str = '') -> Dict[str, Any]:
     if isinstance(value, list):
         return {k: v for i, item in enumerate(value) for k, v in _flat(item, f'{path}.{i}').items()}
     return {path: value}
+
+
+@lru_cache(maxsize=None)
+def _sets_code(path: str, not_code: Tuple[str, ...]) -> bool:
+    return not any(_under(path, pattern) for pattern in not_code)
 
 
 def _under(path: str, pattern: str) -> bool:

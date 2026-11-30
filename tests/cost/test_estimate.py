@@ -95,16 +95,16 @@ def test_estimate_composes_the_calibrated_kernel_cost_and_the_exact_tile_use(tmp
     kernel = _issue(spec.features) * 1.02 + 70  # its stall share, then its wrapper
     assert e.interval[1] == pytest.approx(kernel)
     assert e.interval[0] <= e.interval[1] <= e.interval[2] and e.latency[1] > e.interval[1]
-    assert costs(m.context.device, proxy).cycles(inst) == round(kernel)  # what the design search ranks by
+    assert costs(m.context.device, proxy).call(inst)[0] == round(kernel)  # what the design search ranks by
     beyond = _dense(tmp_path, 256, 32)  # K per tile 256, past the calibrated kernels: their schedule's count
     (far,) = beyond.context.ir.execution
-    assert costs(beyond.context.device, proxy).cycles(far) == round(
+    assert costs(beyond.context.device, proxy).call(far)[0] == round(
         _issue(kernel_specialization(far).features) * 1.02 + 70
     )
     narrow = _dense(tmp_path, 24, 32)  # K per tile 24, below the calibrated region: the analytic estimate's
     (low,) = narrow.context.ir.execution
     cost = costs(narrow.context.device, _artifact(tmp_path / 'region', {'tile_inner_lhs': 48}))
-    assert cost.cycles(low) == analytic.kernel_cycles(low, narrow.context.device)
+    assert cost.call(low)[0] == analytic.kernel_cycles(low, narrow.context.device)
     ((reason, names),) = cost.uncalibrated([low]).items()
     assert names == (low.name,) and 'below the calibrated region' in reason
     with pytest.raises(TypeError, match='AIEModel'):
