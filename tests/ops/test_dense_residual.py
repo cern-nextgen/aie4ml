@@ -34,14 +34,28 @@ PARTS = {
 DIRECTIVES = {'fc2': parallelism(1, cas_length=2, contract='inner'), 'fc3': parallelism(2, contract='outer')}
 # AIE1 has no memory tile to re-tile between those splits: every layer splits its rows as the one before it
 AIE1_DIRECTIVES = {name: parallelism(8, contract='outer') for name in ('fc1', 'fc2', 'fc3', 'fc4')}
+# the residual coarser than the rows it is added to, a bias and a ReLU before each sum, fc2's columns over two chains
+CASES = {
+    'rows coarser': ({}, DIRECTIVES),
+    'residual coarser': (
+        {'rows_fracs': (6, 5), 'down_bias_relu': True},
+        {**DIRECTIVES, 'fc2': parallelism(2, cas_length=2, contract='inner')},
+    ),
+}
 
 
-def _model(sum_read_elsewhere=False, a_frac=4):
+def _case(case, generation):
+    model, directives = CASES[case]
+    return _model(**model), AIE1_DIRECTIVES if generation == 'aie1' else directives
+
+
+def _model(sum_read_elsewhere=False, a_frac=4, rows_fracs=(3, 2), down_bias_relu=False):
     rng = np.random.default_rng(11)
     nodes: list = []
     dq(nodes, 'x_q', 'x', 'x')
     initializers = [*qparams('x', frac=5), *qparams('a', frac=a_frac), *qparams('out', frac=4)]
-    for block, (source, rows_frac, sum_name, rows_first) in enumerate((('x', 3, 'a', False), ('a', 2, 'out', True))):
+    blocks = (('x', rows_fracs[0], 'a', False), ('a', rows_fracs[1], 'out', True))
+    for block, (source, rows_frac, sum_name, rows_first) in enumerate(blocks):
         up, down = ('fc1', 'fc2') if block == 0 else ('fc4', 'fc3')
         for name in (up, down):
             dq(nodes, f'{name}_w_q', f'{name}_w', f'{name}_w')
@@ -63,7 +77,19 @@ def _model(sum_read_elsewhere=False, a_frac=4):
         ]
         qdq(nodes, f'{up}_relu', f'{up}_hd', f'{up}_h')
         nodes.append(helper.make_node('MatMul', [f'{up}_hd', f'{down}_w'], [f'{down}_mm'], name=down))
-        qdq(nodes, f'{down}_mm', f'{down}_yd', f'{down}_y')
+        rows = f'{down}_mm'
+        if down_bias_relu:
+            dq(nodes, f'{down}_b_q', f'{down}_b', f'{down}_b')
+            initializers += [
+                *qparams(f'{down}_b', frac=5),
+                numpy_helper.from_array(rng.integers(-32, 32, FEATURES, dtype=np.int8), f'{down}_b_q'),
+            ]
+            nodes += [
+                helper.make_node('Add', [rows, f'{down}_b'], [f'{down}_biased'], name=f'{down}_bias'),
+                helper.make_node('Relu', [f'{down}_biased'], [f'{down}_relu'], name=f'{down}_relu'),
+            ]
+            rows = f'{down}_relu'
+        qdq(nodes, rows, f'{down}_yd', f'{down}_y')
         operands = [f'{down}_yd', source] if rows_first else [source, f'{down}_yd']
         nodes.append(helper.make_node('Add', operands, [f'{sum_name}_sum'], name=f'{sum_name}_add'))
         qdq(nodes, f'{sum_name}_sum', sum_name, sum_name)
@@ -96,17 +122,26 @@ def test_each_dense_fuses_the_sum_its_rows_alone_feed(tmp_path):
     assert fuse_residuals(ctx) and [node.op_type for node in ctx.ir.logical] == ['dense'] * 4
 
 
+@pytest.mark.parametrize('case', CASES)
 @pytest.mark.parametrize('generation', sorted(PARTS))
-def test_the_search_keeps_the_fused_sums_where_they_save_their_tiles(tmp_path, generation):
+def test_the_search_keeps_the_fused_sums_where_they_save_their_tiles(tmp_path, generation, case):
     """The Vitis test below builds this design: the search's choice, in the default 'resource' ranking."""
-    directives = AIE1_DIRECTIVES if generation == 'aie1' else DIRECTIVES
-    ctx = lower(_model(), tmp_path, directives, part=PARTS[generation])
+    model, directives = _case(case, generation)
+    ctx = lower(model, tmp_path, directives, part=PARTS[generation])
     assert ctx.ir.optimizer['rewrites'] == ['fuse_residuals']
     if generation != 'aie1':
         variants = [ctx.ir.execution.get(name).variant.variant_id for name in ('fc2_aie', 'fc3_aie')]
         assert variants == ['dense.b.r.residual.v1', 'dense.b.r.row.residual.v1']
-    # fc2 and fc3 have no bias: the residual fused after their weights is no bias either
-    assert all(ctx.ir.execution.get(name).artifacts['packed_bias'] is None for name in ('fc2_aie', 'fc3_aie'))
+    coarser = case == 'residual coarser'
+    for name in ('fc2_aie', 'fc3_aie'):
+        inst = ctx.ir.execution.get(name)
+        shifts = inst.variant.kernel_params(inst.node, inst.config)['residual']
+        assert (shifts.residual_shift > 0, shifts.rows_shift > 0) == (coarser, not coarser)
+    # the residual fused after the weights is never taken for a bias
+    biased = CASES[case][0].get('down_bias_relu', False)
+    assert all(
+        (ctx.ir.execution.get(name).artifacts['packed_bias'] is not None) == biased for name in ('fc2_aie', 'fc3_aie')
+    )
 
 
 def test_a_sum_finer_than_both_its_terms_is_an_error_not_a_refusal(tmp_path):
@@ -193,8 +228,9 @@ def test_parallel_branches_each_fuse_one_sum(tmp_path):
 
 
 @pytest.mark.requires_vitis
+@pytest.mark.parametrize('case', CASES)
 @pytest.mark.parametrize('generation', sorted(PARTS))
-def test_dense_residual_matches_onnx(tmp_path, generation):
+def test_dense_residual_matches_onnx(tmp_path, generation, case):
     feeds = {'x_q': np.random.default_rng(12).integers(-64, 64, size=(ROWS, FEATURES), dtype=np.int8)}
-    directives = AIE1_DIRECTIVES if generation == 'aie1' else DIRECTIVES
-    assert_aie_matches_onnx(_model(), feeds, directives, tmp_path, frac=4, max_code_diff=0, part=PARTS[generation])
+    model, directives = _case(case, generation)
+    assert_aie_matches_onnx(model, feeds, directives, tmp_path, frac=4, max_code_diff=0, part=PARTS[generation])
