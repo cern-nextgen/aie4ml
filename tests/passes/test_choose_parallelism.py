@@ -14,6 +14,7 @@ from aie4ml.op_impls import get_family_resolver_registry
 from aie4ml.op_impls.families.conv2d.conv2d import Conv2dOpImplVariant
 from aie4ml.passes import choose_parallelism, placement
 from aie4ml.passes.base import run_aie_passes
+from aie4ml.passes.budget import EFFORT, budget
 from aie4ml.passes.ranking import MODES, UNTAKEN, Trade
 from aie4ml.passes.resolve import logical_values, resolve_instance
 from aie4ml.passes.transport.collect import TransportCollector
@@ -368,6 +369,35 @@ def test_a_search_that_builds_nothing_says_whether_it_hit_a_limit(tmp_path, monk
         lower(_dense_model(), tmp_path / 'many', part=PART, aie_config={'SearchBuilds': 1})
 
 
+@pytest.mark.parametrize('effort', list(EFFORT))
+def test_effort_sets_every_budget_a_config_does_not_name(effort):
+    ctx = SimpleNamespace(aie_config={'Effort': effort, 'SearchBuilds': 3})
+    assert budget(ctx, 'SearchBuilds') == 3
+    assert [budget(ctx, name) for name in ('SearchTime', 'SearchRefusals', 'PlacerTime')] == [
+        EFFORT[effort][name] for name in ('SearchTime', 'SearchRefusals', 'PlacerTime')
+    ]
+
+
+@pytest.mark.parametrize(
+    'config, error',
+    [
+        ({'Effort': 'max'}, r"Effort='max'; expected one of \['quick', 'default', 'thorough'\]"),
+        ({'PlacerTime': 0}, 'PlacerTime=0 must be positive'),
+    ],
+)
+def test_an_effort_or_budget_out_of_range_is_an_error(config, error):
+    with pytest.raises(ValueError, match=error):
+        budget(SimpleNamespace(aie_config=config), 'PlacerTime')
+
+
+def test_the_search_reports_each_design_as_it_goes(tmp_path, capsys):
+    lower(_dense_model(), tmp_path, part=PART, aie_config={'Effort': 'quick'})
+    out = capsys.readouterr().out
+    assert "at AIEConfig Effort 'quick'" in out
+    assert ' s  best design left: ' in out
+    assert ' s  design built (1 of 2): ' in out
+
+
 def test_an_error_that_is_not_a_refusal_stops_the_search(tmp_path, monkeypatch):
     def broken(self, node, config):
         raise KeyError('a bug, not a configuration the kernel refuses')
@@ -407,7 +437,7 @@ def _concat_search(tmp_path):
     run_aie_passes(
         ctx, [cls() for cls in DEFAULT_PIPELINE[: DEFAULT_PIPELINE.index(choose_parallelism.ChooseParallelism)]]
     )
-    shared = choose_parallelism._Shared(logical_values(ctx.ir.logical))
+    shared = choose_parallelism._Shared(logical_values(ctx.ir.logical), '', 0.0)
     search = choose_parallelism._Search(ctx, 'latency', 16, shared)
     return search, search._alternatives()
 

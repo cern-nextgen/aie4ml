@@ -57,6 +57,16 @@ cut as one it cannot place, and the design kept is then not proven the best. A r
 projections, a residual sum fused into its Dense) is searched with and without, in every combination, the designs of
 every graph built in this one order, each graph within its own builds.
 
+`Effort` (`'quick'`, `'default'`, `'thorough'`) sets these budgets at once, `SearchTime` among them, the deterministic
+time of each of the search's own solves; a budget named beside it overrides it (hls4ml: `effort=`). The search prints
+each design it bounds, builds or refuses as it goes, with the seconds it has taken.
+
+| `Effort` | `SearchTime` | `SearchBuilds` | `SearchRefusals` | `PlacerTime` |
+|---|---|---|---|---|
+| `'quick'` | 75 | 2 | 16 | 100 |
+| `'default'` | 300 | 4 | 64 | 400 |
+| `'thorough'` | 1200 | 16 | 256 | 1600 |
+
 A layer's split can be fixed per layer (`LayerDirectives` in the ONNX config, or the hls4ml layer config); the
 compiler keeps what is given and chooses the rest:
 

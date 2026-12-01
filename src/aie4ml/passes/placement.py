@@ -15,6 +15,7 @@ from ..errors import ConfigRefused
 from ..ir import get_backend_context
 from ..op_impls.base import BufferLocation, StreamLocation
 from .base import AIEPass
+from .budget import budget
 from .shared_buffer import port_reach, static_problem
 from .transport.collect import TransportCollector
 from .transport.model import Connection
@@ -411,18 +412,6 @@ def _placement_hint(ctx, node) -> Dict[str, Any]:
     return node.directives.get('placement') or {}
 
 
-def placer_time(ctx) -> float:
-    """The CP-SAT placer's deterministic time per solve (AIEConfig PlacerTime), in the solver's units -- about a second
-    of one worker's search each, the same however loaded the machine -- and its seconds at most
-    (`placement_solver._solver`)."""
-    if 'PlacerSeconds' in ctx.aie_config:
-        raise ValueError(
-            "AIEConfig PlacerSeconds is replaced by PlacerTime, the placer's deterministic time per solve "
-            '(default 400).'
-        )
-    return float(ctx.aie_config.get('PlacerTime', 400))
-
-
 def instance_rect(inst, row_offset: int) -> Rect:
     """The tiles an instance takes and where it pins its buffers and streams, an anchor row counted from the array's
     row `row_offset`."""
@@ -518,7 +507,7 @@ class PlaceKernels(AIEPass):
         if not graph.specs:
             return False
 
-        time = placer_time(ctx)
+        time = budget(ctx, 'PlacerTime')
         first = int(device.preferred_column_start) - col_offset  # the layout packs from the PLIOs' columns
         order = RANKING[optimize_mode(ctx)]
         solved, _, estimate = solve_placement(graph, W, H, time, order, first, self._bound, self._beat)

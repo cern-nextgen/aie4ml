@@ -191,6 +191,7 @@ class AIEBackend(Backend):
         pl_data_mover_mode='benchmark',
         optimize='resource',
         max_tiles=None,
+        effort=None,
         **_,
     ):
         device_info = copy.deepcopy(self._get_device_info(part))
@@ -227,6 +228,7 @@ class AIEBackend(Backend):
                 'MaxMemTileOutPorts': int(device_info['MaxMemTileOutPorts']),
                 'Optimize': optimize,
                 **({'MaxTiles': int(max_tiles)} if max_tiles is not None else {}),
+                **({'Effort': effort} if effort is not None else {}),
                 **({'ComputeDtype': compute_dtype} if compute_dtype else {}),
             },
             'BatchSize': int(batch_size),

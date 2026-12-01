@@ -39,6 +39,7 @@ import json
 import logging
 import math
 import operator
+import time
 from collections import defaultdict
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
@@ -49,6 +50,7 @@ from ..ir import get_backend_context
 from ..ir.graph import ExecutionIR, ExecutionValue, OpNode
 from ..op_impls.family_registry import get_family_resolver_registry
 from .base import AIEPass, run_aie_passes
+from .budget import budget, effort
 from .cpsat import cp_model
 from .placement import (
     PlaceKernels,
@@ -91,6 +93,9 @@ class _Design:
     def fallbacks(self) -> int:
         """How many of its layers resolve with a fallback kernel."""
         return sum(bool(_kernel(option)) for _, _, option in self.chosen)
+
+    def __str__(self) -> str:
+        return f'{self.tiles} tiles, latency {self.latency} cc, interval {self.interval} cc'
 
 
 class _LegFacts(NamedTuple):
@@ -321,9 +326,10 @@ def _refuse_unfused(ctx) -> None:
         )
 
 
-def _searches(ctx, mode: str, max_tiles: int) -> List['_Search']:
-    """The searches of the graph in `ctx`, one per block height none of the others repeats (`_block_heights`)."""
-    shared = _Shared(logical_values(ctx.ir.logical))
+def _searches(ctx, mode: str, max_tiles: int, label: str, started: float) -> List['_Search']:
+    """The searches of the graph in `ctx`, one per block height none of the others repeats (`_block_heights`); `label`
+    names the graph in their progress lines, timed from `started` (`_Shared.report`)."""
+    shared = _Shared(logical_values(ctx.ir.logical), label, started)
     searches, programs, refusal = [], [], None
     for height in (None, *_block_heights(ctx)):
         search = _Search(ctx, mode, max_tiles, shared, height)
@@ -388,9 +394,11 @@ class ChooseParallelism(AIEPass):
             node.schedule = {}
         _refuse_unfused(ctx)
         print(
-            f"[aie4ml] Searching for a '{mode}' design within {max_tiles} AIE tiles; this can take a minute...",
+            f"[aie4ml] Searching for a '{mode}' design within {max_tiles} AIE tiles at AIEConfig Effort "
+            f"'{effort(ctx)}'; this can take a minute...",
             flush=True,
         )
+        started = time.monotonic()
         graphs = [(ctx, ())]
         for rewrite in SEARCHED_REWRITES:  # each on every graph so far: every combination of them
             for graph, rewrites in list(graphs):
@@ -399,10 +407,14 @@ class ChooseParallelism(AIEPass):
                     graphs.append((trial, (*rewrites, rewrite.__name__)))
         searched, failures = [], []  # each graph's searches, or why it has none
         for graph, rewrites in graphs:
+            label = f' (with {", ".join(rewrites)})' if rewrites else ''
             try:
-                searched.append((graph, rewrites, _searches(graph, mode, max_tiles)))
+                searches = _searches(graph, mode, max_tiles, label, started)
             except ConfigRefused as failure:
                 failures.append((rewrites, failure))
+                continue
+            searches[0].shared.report(f'{len(searches)} search(es) set up')
+            searched.append((graph, rewrites, searches))
         if not searched:
             (_, first), *rest = failures
             if not rest:
@@ -467,6 +479,8 @@ class _Shared:
     design ranking no better than one built, or that placement sees alike to one it refused."""
 
     values: Dict[str, Any]
+    label: str  # the graph's, in its progress lines: its rewrites
+    started: float  # when the pass began, by `time.monotonic`
     resolved: Dict[Any, Any] = field(default_factory=dict)
     own: Dict[Any, Any] = field(default_factory=dict)  # `_own_legs`, by kernels
     leg: Dict[Any, Any] = field(default_factory=dict)  # `_leg_facts`, by a leg and its two instances
@@ -489,23 +503,22 @@ class _Shared:
     built: int = 0  # designs built, by the searches of every block height (AIEConfig SearchBuilds)
     refused: int = 0  # designs a check refused once built (AIEConfig SearchRefusals), which SearchBuilds does not count
 
+    def report(self, what: str) -> None:
+        """A line of the search's progress: the seconds since the pass began, and what the searches of the graph did."""
+        print(f'[aie4ml] {time.monotonic() - self.started:7.0f} s  {what}{self.label}', flush=True)
+
 
 class _Search:
     def __init__(self, ctx, mode: str, max_tiles: int, shared: _Shared, height: Optional[int] = None):
         self.ctx = ctx
         self.mode = mode
         self.max_tiles = max_tiles
-        # the solver's deterministic time per solve, in its own units (about a second of one worker's search each)
-        self.search_time = float(ctx.aie_config.get('SearchTime', 300))
+        self.search_time = budget(ctx, 'SearchTime')
         # the designs the searches of one graph build at most (`_best_buildable`): placement alone tells hand-overs some
         # placement shares each from those it shares together, so a bound may rank many designs better than they place
-        self.builds = int(ctx.aie_config.get('SearchBuilds', 4))
-        if self.builds < 1:
-            raise ValueError(f'AIEConfig SearchBuilds={self.builds} must be positive.')
+        self.builds = int(budget(ctx, 'SearchBuilds'))
         # the designs of one graph a check may refuse once built (`build`): each takes a build's time but no build
-        self.refusal_limit = int(ctx.aie_config.get('SearchRefusals', 64))
-        if self.refusal_limit < 1:
-            raise ValueError(f'AIEConfig SearchRefusals={self.refusal_limit} must be positive.')
+        self.refusal_limit = int(budget(ctx, 'SearchRefusals'))
         self.trade: Optional[Trade] = None  # the trade it searches over the fastest design found (`_traded`)
         device = ctx.device
         self.costs = costs(device)  # the cycles designs are ranked by
@@ -1209,7 +1222,12 @@ class _Search:
             *(_groups(alternatives, keys, _placed) for keys in shared.unplaced),
         ]
         picks = self._solve(alternatives, cuts)
-        return None if picks is None else (self._design(alternatives, picks), picks)
+        if picks is None:
+            shared.report('a search has no design left')
+            return None
+        design = self._design(alternatives, picks)
+        shared.report(f'best design left: {design} at best')
+        return design, picks
 
     def fresh(self, found: Optional[Tuple[_Design, Dict[str, tuple]]]) -> bool:
         """Whether `found` (`bound`) is still the best design left: the designs cut since cut none alike to it -- a
@@ -1236,23 +1254,29 @@ class _Search:
             self.cuts.append(_groups(alternatives, _keys(alternatives, picks, id), id))
             shared.unbuilt[str(built)] += 1
             shared.refused += 1
+            why = str(built).splitlines()[0]
+            shared.report(f'design refused once built ({shared.refused} of {self.refusal_limit}): {why}')
             return None
         shared.built += 1
+        built_of = f'design built ({shared.built} of {self.builds})'
         if isinstance(built, PlacementOutranked):  # no better than the best, nor is any design ranking no better
             shared.outranked.append(_keys(alternatives, picks, _alike))
             if not built.proven:
                 shared.doubts.append('a design was not shown to beat the best within AIEConfig PlacerTime')
+            shared.report(f'{built_of}: no placement of it beats the best')
             return None
         if isinstance(built, PlacementInfeasibleError):
             shared.unbuilt[str(built)] += 1
             shared.unplaced.append(_keys(alternatives, picks, _placed))
             if not built.proven:
                 shared.doubts.append('a design found no placement within AIEConfig PlacerTime')
+            shared.report(f'{built_of}: {str(built).splitlines()[0]}')
             return None
         # every design placed alike in each layer and costing no less places no better than this one
         shared.cut.append(_keys(alternatives, picks, _alike))
         placed = self._as_placed(bound, built)
         shared.placed.append((self, placed, built))
+        shared.report(f'{built_of}: {placed}')
         return placed, built
 
     def refused(self) -> ConfigRefused:
@@ -1372,9 +1396,9 @@ def _best_buildable(searches: List[_Search], best: Optional[tuple] = None) -> Tu
                         if shared.built == builds
                         else ('SearchRefusals', f'{refusals} designs refused once built')
                     )
-                    failure = search._failure(f'search limit: {what} (AIEConfig {budget})', budget)
-                    shared.doubts.append(failure.splitlines()[0])
-                    limit = limit or SearchLimit(failure)
+                    reached = f'search limit: {what} (AIEConfig {budget})'
+                    shared.doubts.append(reached)
+                    limit = limit or SearchLimit(search._failure(reached, budget))
                     searches = [other for other in searches if other.shared is not shared]
                     continue
                 design, picks = left.pop(search)
