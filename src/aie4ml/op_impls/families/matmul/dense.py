@@ -598,7 +598,7 @@ def _check_stream_rows(node, config: DenseConfig, axes) -> None:
     registers: a microtile row of each streamed operand must be whole chunks, or half a chunk zipped from an even
     number of rows."""
     if config.flags.transpose_lhs:
-        raise ValueError(f'{node.name}: the stream kernels read the LHS in row order; they cannot transpose it.')
+        raise ConfigRefused(f'{node.name}: the stream kernels read the LHS in row order; they cannot transpose it.')
     m = int(config.microtiling.microtile_m)
     for axis, extent, spec in axes:
         row_bytes = int(extent) * element_bytes(spec)
@@ -606,7 +606,7 @@ def _check_stream_rows(node, config: DenseConfig, axes) -> None:
             continue
         if row_bytes >= 16 and row_bytes % 16 == 0:
             continue
-        raise ValueError(
+        raise ConfigRefused(
             f'{node.name}: microtile {axis}={extent} of {element_bytes(spec)}-byte elements ({row_bytes} B '
             f'per row, M={m}) cannot be staged from a stream; a row must be a multiple of 16 B, '
             'or 8 B with an even M.'

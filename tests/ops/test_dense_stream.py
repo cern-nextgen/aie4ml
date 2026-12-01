@@ -184,7 +184,7 @@ def test_stream_dense_refuses_unstageable_microtile(stream_dense_model, tmp_path
     directives = dict(
         DIRECTIVES, l1=dict(_stream(2), microtiling={'microtile_m': 1, 'microtile_k': 16, 'microtile_n': 8})
     )
-    with pytest.raises(ValueError, match=r'microtile N=8 .* cannot be staged from a stream'):
+    with pytest.raises(ConfigRefused, match=r'microtile N=8 .* cannot be staged from a stream'):
         lower(stream_dense_model, tmp_path, directives, part=AIE1_PART)
 
 
