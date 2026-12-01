@@ -21,7 +21,7 @@ from helpers import (
 ROWS, FEATURES = 16, 32
 
 
-def _model(softmax=False):
+def _model(softmax=False, b1_frac=5, b1_step=1):
     """x -> MatMul -> Add(bias) -> Relu -> Q (uint8), then -> MatMul -> Mul(1/8) -> Q, then -> Softmax or a residual
     x + y (2^-5 + 2^-3 -> 2^-4): each quantizer sits after the ops it measures, so the frontend types the accumulators
     behind them."""
@@ -60,13 +60,13 @@ def _model(softmax=False):
             *qparams('p', frac=8, unsigned=True),
             *qparams('x', frac=5),
             *qparams('w1', frac=7),
-            *qparams('b1', frac=5),
+            *qparams('b1', frac=b1_frac),
             *qparams('h', frac=8, unsigned=True),
             *qparams('w2', frac=7),
             *qparams('y', frac=3),
             *qparams('r', frac=4),
             numpy_helper.from_array(rng.integers(-64, 64, (FEATURES, FEATURES), dtype=np.int8), 'w1_q'),
-            numpy_helper.from_array(rng.integers(-32, 32, FEATURES, dtype=np.int8), 'b1_q'),
+            numpy_helper.from_array(rng.integers(-32, 32, FEATURES, dtype=np.int8) * np.int8(b1_step), 'b1_q'),
             numpy_helper.from_array(rng.integers(-64, 64, (FEATURES, FEATURES), dtype=np.int8), 'w2_q'),
             numpy_helper.from_array(np.float32(0.125), 'eighth'),
         ],
@@ -88,6 +88,14 @@ def test_a_residual_aligns_its_operands_to_the_finer_fixed_point(tmp_path):
     fc2 = lower(_model(), tmp_path, part=PART).ir.execution.get('fc2_aie')
     residual = fc2.variant.kernel_params(fc2.node, fc2.config)['residual']
     assert (residual.rows_shift, residual.residual_shift, residual.shift) == (2, 0, 1)
+
+
+def test_a_bias_finer_than_its_accumulator_is_an_error(tmp_path):
+    """fc1 accumulates at 2^-12 (x 2^-5, w1 2^-7): a bias at 2^-13 with odd codes would round, the model's to fix;
+    even codes lie on the accumulator's grid and lower."""
+    with pytest.raises(ValueError, match="bias values are finer than the accumulator's 12 fraction bits"):
+        lower(_model(b1_frac=13), tmp_path / 'odd', part=PART)
+    lower(_model(b1_frac=13, b1_step=2), tmp_path / 'even', part=PART)
 
 
 @pytest.mark.requires_vitis

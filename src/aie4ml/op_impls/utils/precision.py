@@ -3,6 +3,8 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, Optional, Tuple
 
+import numpy as np
+
 from ...aie_types import FLOAT_FORMATS, AIEDataType, FloatIntent, QuantIntent, RoundingMode
 from ...errors import ConfigRefused
 from ...ir import input_role, input_tensor_for_role
@@ -197,12 +199,22 @@ def resolve_operand_precision(node, device) -> tuple[Dict[str, AIEDataType], str
 
 
 def resolve_bias_dtype(node, precision: Dict[str, AIEDataType]) -> AIEDataType:
-    """Resolve the bias accumulator dtype for dense-family ops."""
+    """The bias as the accumulator it seeds holds it, at the products' fraction bits: an error where a value lies
+    finer, which a kernel would round off -- the model's to quantize at the product of its input's and weights'
+    scales."""
     is_float = precision['lhs'].format in FLOAT_FORMATS
     if is_float:
         return AIEDataType(format='float32', frac=0)
     bias_tensor = next((t for t in node.inputs if t.is_parameter and input_role(node, t.name) == 'bias'), None)
     frac = int(precision['lhs'].frac) + int(precision['rhs'].frac)
+    if bias_tensor is not None:
+        scaled = np.ldexp(np.asarray(bias_tensor.data, dtype=np.float64), frac)
+        finer = int(np.count_nonzero(scaled != np.rint(scaled)))
+        if finer:
+            raise ValueError(
+                f"{node.name}: {finer} bias values are finer than the accumulator's {frac} fraction bits (the input's "
+                "and the weights' summed); quantize the bias at the product of their scales."
+            )
     if bias_tensor is not None and bias_tensor.precision is not None:
         bias_intent = to_quant_intent(bias_tensor.precision)
         return AIEDataType(format='int32', frac=frac, rounding=bias_intent.rounding, saturation=bias_intent.saturation)

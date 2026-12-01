@@ -135,6 +135,10 @@ def _two_layers():
     inits = list(first.initializer) + [i for i in second.initializer if i.name not in shared]
     for init in inits[len(first.initializer) :]:
         init.name = name(init.name)
+    # the second's bias at its accumulator's scale: it reads y (2^-3) against weights of 2^-6
+    inits = [
+        helper.make_tensor(i.name, TensorProto.FLOAT, [], [2.0**-9]) if i.name == 'l1_b_scale32' else i for i in inits
+    ]
     inputs = [('x_q', TensorProto.INT8, [1, T, D]), ('u_q', TensorProto.INT8, [H, T, T])]
     return make_model(
         'mha2', nodes=nodes, inputs=inputs, outputs=[('l1_y', TensorProto.FLOAT, [1, T, D])], initializers=inits,
