@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from aie4ml.errors import ConfigRefused
 from aie4ml.frontends.onnx import from_onnx
 from aie4ml.op_impls.families.softmax.common import validate_hccs_params
 from helpers import PART, TensorProto, dq, helper, lower, make_model, qdq, qparams
@@ -184,6 +185,23 @@ def boundary_softmax():
         outputs=[('y_lin', TensorProto.FLOAT, [ROWS, COLS]), ('y_til', TensorProto.FLOAT, [ROWS, COLS])],
         initializers=inits,
     )
+
+
+@pytest.mark.parametrize(
+    'part, layout, refused',
+    [(PART, 'tiled', False), (PART, 'linear', True), ('xcvc1902-vsva2197-2MP-e-S', 'tiled', True)],
+    ids=['tiled', 'linear', 'aie1'],
+)
+def test_only_the_bf16_exp_emits_int16(tmp_path, part, layout, refused):
+    """The linear layout and AIE1 sum the exp as Q14 integers: an int16 reciprocal of that sum leaves Q15 probabilities
+    0 or the exp itself, so int16 output is refused there; the tiled layout's bf16 exp on AIE-ML emits it."""
+    model = _softmax_model('exp16', {'e': ({}, _exp_oracle, True, 0)}, ROWS, COLS)
+    directives = {'e': {'approximation': 'exp', 'layout': layout}}
+    if refused:
+        with pytest.raises(ConfigRefused, match='which its int16 reciprocal cannot divide into Q15 probabilities'):
+            lower(model, tmp_path, directives, part=part)
+    else:
+        lower(model, tmp_path, directives, part=part)
 
 
 def test_softmax_rejects_noncanonical_uint8_scale(tmp_path):

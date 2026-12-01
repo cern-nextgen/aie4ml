@@ -315,6 +315,12 @@ class _SoftmaxExpBase(_SoftmaxVariantBase):
 
     def validate_config(self, node: OpNode, config: SoftmaxConfig, device) -> None:
         super().validate_config(node, config, device)
+        integer = self.layout_name == 'linear' or device.generation == 'AIE'  # else a bf16 exp
+        if integer and config.precision['output'].format == 'int16':
+            raise ConfigRefused(
+                f'{node.name}: {self.variant_id} sums its exp here as Q14 integers, which its int16 reciprocal cannot '
+                'divide into Q15 probabilities; the tiled layout on AIE-ML and AIE-MLv2 emits int16, all of them uint8.'
+            )
         kq = int(config.exp_kq)
         if not (1 <= kq <= EXP_KQ_MAX):
             input_scale = _input_scale(node)
