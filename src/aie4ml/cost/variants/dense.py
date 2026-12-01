@@ -135,4 +135,8 @@ DENSE = CostDescriptor(
         build=_dense_model,
     ),
     trips=_dense_trips,
+    # a stream kernel's class names its role, then the ends it streams (dense_bias_relu_stream.h)
+    roles={
+        f'{role}_stream{ends}': role for role in ('single', 'first', 'middle', 'last') for ends in ('', '_in', '_out')
+    },
 )

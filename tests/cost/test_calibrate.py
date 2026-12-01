@@ -4,8 +4,9 @@ import dataclasses
 import json
 
 import pytest
-from aie4ml.cost.calibrate import Plan
+from aie4ml.cost.calibrate import ROLES, Plan
 from aie4ml.cost.listing import CHECKED
+from aie4ml.cost.probe import compiled_kernels
 from aie4ml.cost.variants import DESCRIPTORS
 from aie4ml.errors import BuildFailed
 from aie4ml.op_impls.registry import get_op_impl_registry
@@ -380,6 +381,24 @@ def test_the_gate_probes_unmeasured_classes_until_a_rounds_probes_all_pass(monke
     assert isinstance(chosen, list) and len(chosen) == probed and set(chosen) <= unprobed
     assert missed == ({f'{MODEL} [1, 3, 4]'} if True in misses else set())
     assert sample == ({(GROUP, 1): {('single', '[1, 3, 4]')}} if True in misses else {})
+
+
+def test_a_stream_kernel_names_its_cascade_role():
+    """A stream kernel's class names its role, then the ends it streams: the compiler report gives each its role."""
+    roles = {
+        'dense_first_stream': 'first',
+        'dense_middle_stream': 'middle',
+        'dense_last_stream_in': 'last',
+        'dense_single_stream_out': 'single',
+        'dense_last': 'last',
+    }
+    names = [f'_ZN{len(name)}{name}I5L1CfgE3runEv' for name in roles]
+    report = {
+        'blockTypes': {str(i): {'mangledName': name, 'srcFile': 'k.cpp'} for i, name in enumerate(names)},
+        'blockInstances': {str(i): {'blockType': str(i), 'qualifiedGraphName': 'top.l1'} for i in range(len(names))},
+        'mapping': {'blockInstanceMapping': {str(i): {'coreInfo': {'column': i, 'row': 0}} for i in range(len(names))}},
+    }
+    assert [kernel.role for kernel in compiled_kernels(report, ROLES)] == list(roles.values())
 
 
 def test_a_survey_keeps_its_variants_kernels_not_those_feeding_it(tmp_path):
