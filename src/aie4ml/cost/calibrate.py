@@ -32,7 +32,7 @@ import signal
 import sys
 import tempfile
 import warnings
-from collections import Counter, defaultdict
+from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from functools import lru_cache
 from pathlib import Path
@@ -61,9 +61,6 @@ from .variants.onnx_models import digest
 UNBUILT = (ConfigRefused, NotImplementedError, SearchLimit)
 ROLES = {word: role for descriptor in DESCRIPTORS.values() for word, role in descriptor.roles.items()}
 FIT, VALIDATE, GROW = 16, 4, 8  # points per group and chain length: first fit and validation, and more per round
-# Per group and chain length, unmeasured loop classes held out in a round, all passing the gate, before the rest stay
-# unmeasured: 30 passes bound the share that would miss under 10% (95%).
-PROBES = 30
 BATCH = 8  # compile-only designs a compile takes at once: 21 s a kernel, against 51 alone (AIE-MLv2)
 # Graph iterations simulated: their six output gaps hold whole periods of a pipeline whose outputs alternate every one,
 # two or three samples (ping-pong buffers), so their mean is the steady interval.
@@ -552,12 +549,11 @@ def _gate(records: List[Dict], plan: 'Plan', gate: float):
     """A fit on the non-validation kernels, and what it lacks: per group and chain length, the loop classes (role,
     class) to sample -- a class whose validation kernel the fit misses by more than `gate` or cannot estimate -- or
     None where a role has no fit yet; the unmeasured classes to probe, in order; the classes (`class_key`) a
-    validation kernel finds over the gate. A validation kernel of a class no fitting kernel is of tests the fit where
-    it carries over (its nearest calibrated kernel's schedule): until `PROBES` of them pass in a round none misses,
-    more of the classes lowering reaches inside the region and none calibrated take one validation kernel each, in a
-    fixed random order. A miss in a class no design left to pick holds is left out, and draws no more. A kernel the
-    listing reader cannot count (a call or a branch on data in run) is no evidence either way, and a class of none but
-    such kernels is probed no more."""
+    validation kernel finds over the gate. Every class lowering reaches inside the region and none calibrated takes
+    one validation kernel, which tests the fit where it carries over (its nearest calibrated kernel's schedule): a
+    small trip can change what the compiler unrolls, which no neighbour's schedule shows. A kernel the listing reader
+    cannot count (a call or a branch on data in run) is no evidence either way, and a class of none but such kernels
+    is probed no more."""
     fit = _stalled([r for r in records if r['use'] != 'validate'])
     proxy = KernelProxy.calibrate(fit, {plan.variant.variant_id: plan.region}, 0, dict.fromkeys(SETUPS, 0.0))
     by_key, by_group = {r['key']: r for r in records}, defaultdict(list)
@@ -574,7 +570,7 @@ def _gate(records: List[Dict], plan: 'Plan', gate: float):
                 where = _where(proxy, r)
                 if where is not None:
                     (counted if r['static'] is not None else uncounted)[where] += 1
-        pickable, unprobed = set(), set()  # classes a design not yet picked holds; those of them none measured
+        unprobed = set()  # classes a design not yet picked holds that none measured
         for design in plan.surveyed.get((group, length), []):
             if design['name'] in taken or design['name'] in plan.failed or not _inside(design, plan.region):
                 continue
@@ -582,12 +578,10 @@ def _gate(records: List[Dict], plan: 'Plan', gate: float):
                 where = _where(proxy, {**kernel, 'group': group})
                 if where is None:
                     continue
-                pickable.add(where)
                 if where[1] in proxy.models[_model_key(kernel['variant'], kernel['role'], group)]['classes']:
                     continue
                 if not counted[where] and uncounted[where] < 2:  # two compiled, neither read as a count: no more
                     unprobed.add(where)
-        carried = Counter()  # validation kernels of unmeasured classes, by whether they miss the gate
         for design in picked['validate']:
             for kernel in design['kernels']:
                 record = by_key.get(kernel['key'])
@@ -599,16 +593,11 @@ def _gate(records: List[Dict], plan: 'Plan', gate: float):
                     sample[group, length].add(where)
                     continue
                 key = _model_key(record['variant'], record['role'], group)
-                over = abs(held / record['static'] - 1) > gate
-                if where[1] not in proxy.models[key]['classes'] and (not over or where in pickable):
-                    carried[over] += 1
-                if over:
+                if abs(held / record['static'] - 1) > gate:
                     sample[group, length].add(where)
                     missed.add(class_key(key, where[1]))
-        wanted = PROBES if carried[True] else PROBES - carried[False]
-        order = sorted(unprobed, key=lambda w: hashlib.sha256(json.dumps([group, length, *w]).encode()).digest())
-        if wanted > 0 and order:
-            probe[group, length] = order[:wanted]
+        if unprobed:
+            probe[group, length] = sorted(unprobed)
     return {key: wanted for key, wanted in sample.items() if wanted}, probe, missed, proxy
 
 

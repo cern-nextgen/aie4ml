@@ -338,22 +338,16 @@ def test_the_gate_samples_the_loop_classes_a_fit_misses_and_ignores_kernels_it_c
     assert missed == {f'dense.b.r.v1 single {GROUP} {loop}'}
 
 
-@pytest.mark.parametrize(
-    'misses, fixable, probed',
-    [((False, True), True, 2), ((False, True), False, 1), ((False,), True, 1), ((False, False), True, 0)],
-    ids=['a-miss-draws-afresh', 'a-miss-none-can-measure-draws-none', 'one-short', 'all-passed'],
-)
-def test_the_gate_probes_unmeasured_classes_until_a_rounds_probes_all_pass(monkeypatch, misses, fixable, probed):
-    """Validation kernels of classes no fitting kernel is of test the fit where it carries over: one of them missing
-    draws `PROBES` more unmeasured classes, unless no design left to pick holds its class; fewer than `PROBES` passing
-    draw the rest. Only classes a design can still take inside the region, none with a validation kernel already, in
-    one order; a class a validation kernel misses is sampled."""
+@pytest.mark.parametrize('misses', [(False, True), (False,), (False, False)], ids=['a-miss', 'one', 'all-passed'])
+def test_the_gate_probes_every_unmeasured_class_once(monkeypatch, misses):
+    """Every class a design can still take inside the region, none calibrated and none with a validation kernel
+    already, takes one validation kernel, whether or not those before it passed; a class a validation kernel misses
+    is sampled."""
     from types import SimpleNamespace
 
     from aie4ml.cost import calibrate
     from cost.test_proxy import GROUP, MODEL, _record
 
-    monkeypatch.setattr(calibrate, 'PROBES', 2)
     proxy = SimpleNamespace(models={MODEL: {'classes': {'[1, 1, 4]': 0}, 'thresholds': [99, 99, 99]}})
     monkeypatch.setattr(calibrate.KernelProxy, 'calibrate', lambda *_: proxy)
     monkeypatch.setattr(calibrate, 'static', lambda _, r: r['static'] * (1.5 if r['miss'] else 1.0))
@@ -372,13 +366,10 @@ def test_the_gate_probes_unmeasured_classes_until_a_rounds_probes_all_pass(monke
             (GROUP, 1): held
             + [design(f's{J}', J) for J in (5, 6, 7)]
             + [design('measured', 1), design('outside', 8, Kt=2), design('failed', 9)]
-            + ([design('s3', 3)] if fixable else [])
         },
     )
     sample, probe, missed, _ = calibrate._gate(records, plan, 0.1)
-    unprobed = {('single', f'[1, {J}, 4]') for J in (5, 6, 7)}
-    chosen = probe.get((GROUP, 1), [])
-    assert isinstance(chosen, list) and len(chosen) == probed and set(chosen) <= unprobed
+    assert probe == {(GROUP, 1): [('single', f'[1, {J}, 4]') for J in (5, 6, 7)]}
     assert missed == ({f'{MODEL} [1, 3, 4]'} if True in misses else set())
     assert sample == ({(GROUP, 1): {('single', '[1, 3, 4]')}} if True in misses else {})
 
