@@ -19,6 +19,7 @@ from ...ir import get_backend_context
 from ...model import AIEModel
 from ...passes.base import run_pass
 from ...system_plan import normalize_pl_config
+from ..common import ITERATIONS
 
 log = logging.getLogger(__name__)
 
@@ -178,7 +179,7 @@ class AIEBackend(Backend):
         plio_width_bits=None,
         pl_clock_freq_mhz=None,
         batch_size=1,
-        iterations=8,
+        iterations=ITERATIONS,
         column_start=None,
         row_start=None,
         namespace=None,

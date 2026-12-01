@@ -228,6 +228,9 @@ These never become kernels of their own:
 
 ## Frontends
 
+One run of the graph computes `AIEConfig.Iterations` inferences (default 8): the frames the simulators and the host
+stream through it.
+
 - **ONNX** (recommended): quantized QDQ graphs. Export convolutions channels-last, as `input [N,H,W,C] ->
   Transpose(0,3,1,2) -> Conv`; a graph whose input is NCHW is not reinterpreted. Opset 21 or later is needed for
   int16 QuantizeLinear. Axes of extent 1 are dropped (a sequence-first `[T, 1, D]` is `[T, D]`); inputs and outputs

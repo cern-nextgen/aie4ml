@@ -30,6 +30,18 @@ def test_a_model_builds_its_own_project_over_another_in_the_same_directory(tmp_p
     assert port.staging['io_boundary_dimension'] == [32, 8]
 
 
+def test_a_config_naming_no_iterations_runs_the_default(tmp_path):
+    """A run computes `ITERATIONS` inferences where the config names none, and the project is written; none is no
+    count."""
+    from aie4ml.frontends.common import ITERATIONS
+
+    model = from_onnx(_dense_model(out_features=8), {'Part': PART}, output_dir=tmp_path, project_name='proj')
+    model.write()
+    assert model.context.aie_config['Iterations'] == ITERATIONS
+    with pytest.raises(ValueError, match='Iterations counts the inferences a run computes, not 0'):
+        from_onnx(_dense_model(), {'Part': PART, 'AIEConfig': {'Iterations': 0}}, output_dir=tmp_path / 'zero')
+
+
 def test_a_configuration_changed_after_building_is_built_again(tmp_path, monkeypatch):
     monkeypatch.setattr(aie_model.subprocess, 'run', lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout=''))
     config = {'Part': PART, 'AIEConfig': {'Iterations': 1, 'Optimize': 'resource'}}
