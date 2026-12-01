@@ -143,6 +143,15 @@ def test_the_proxy_refuses_what_it_was_not_calibrated_for():
         assert 'descriptor' in proxy.cost(SimpleNamespace(**{**vars(spec), **changed}), 'single').refusal
 
 
+def test_a_fit_giving_no_cycles_is_refused(monkeypatch):
+    """A fit carried to trips far below its kernels can give no positive cycles: that is no estimate, which the
+    analytic one then stands in for."""
+    proxy = _proxy(_calibration())
+    monkeypatch.setattr(proxy_module, '_issue', lambda model, trips: (-948.0, ''))
+    cost = proxy.cost(_spec(2, 5, 9), 'single')
+    assert cost.cycles is None and 'their fit gives -948 cycles at loop trips' in cost.refusal
+
+
 def test_each_loop_the_compiler_drops_at_one_trip_makes_its_own_schedule():
     """A row or column loop of one trip is no loop: its body runs in place, another loop structure. The proxy learns
     the trips that decide it from the loop plans, and each schedule counts its own kernels exactly."""

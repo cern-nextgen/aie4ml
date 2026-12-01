@@ -109,8 +109,11 @@ class KernelProxy:
                 refusal = f'below the calibrated region ({", ".join(below)}).'
         if refusal is None:
             issue, why = _issue(model, trips)
+            at = f'loop trips {tuple(trips)} of {role} kernels of {variant}'
             if issue is None:
-                refusal = f'no cost model for loop trips {tuple(trips)} of {role} kernels of {variant}: {why}.'
+                refusal = f'no cost model for {at}: {why}.'
+            elif issue <= 0:  # a fit carried past the kernels it was made of
+                refusal = f'their fit gives {issue:.0f} cycles at {at}.'
         if refusal is None and role != 'single' and model['words'] is None:
             refusal = f'{role} kernels of {variant}: their cascade words are no product of their features.'
         if refusal is not None:
