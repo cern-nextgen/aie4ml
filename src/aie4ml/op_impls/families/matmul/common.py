@@ -37,7 +37,7 @@ MICROTILE_OPTIONS: Dict[str, Dict[Tuple[str, str], List[Tuple[int, int, int]]]] 
     },
     'AIE-MLV2': {
         ('int8', 'int8'): [(8, 8, 8), (4, 8, 8)],
-        ('int16', 'int8'): [(4, 4, 8), (8, 2, 8), (4, 8, 8)],
+        ('int16', 'int8'): [(4, 4, 8), (4, 8, 8)],  # in acc64: its 8x2x8 accumulates in acc32 alone
         ('int8', 'int16'): [(4, 4, 8), (8, 2, 8)],
         ('int16', 'int16'): [(4, 4, 8), (2, 4, 8)],  # int16 x int16 accumulates in acc64
         ('bfloat16', 'bfloat16'): [(4, 8, 8)],

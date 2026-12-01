@@ -382,6 +382,34 @@ def test_aie_mlv2_int16_dense_takes_a_dense_acc64_shape(tmp_path):
         )
 
 
+def test_aie_mlv2_int16_int8_dense_accumulates_in_acc64(tmp_path):
+    """MLv2's int16 x int8 mmul accumulates in acc64, which a cascade must carry: its 8x2x8, acc32 alone, is no
+    option."""
+    model = _dense_model(TensorProto.INT16, TensorProto.INT8)
+    _ctx, config = _resolve_dense(model, tmp_path, part='xc2ve3858-ssva2112-2mp-e-s')
+    assert (config.microtiling.microtile_m, config.microtiling.microtile_k, config.microtiling.microtile_n) == (4, 4, 8)
+    assert config.accumulator_tag == 'acc64'
+    with pytest.raises(ValueError, match=r'microtiling \(8, 2, 8\) not supported'):
+        _resolve_dense(
+            model,
+            tmp_path,
+            part='xc2ve3858-ssva2112-2mp-e-s',
+            directives={'microtiling': {'microtile_m': 8, 'microtile_k': 2, 'microtile_n': 8}},
+        )
+
+
+@pytest.mark.requires_vitis
+def test_aie_mlv2_int16_int8_dense_chain_matches_onnx(tmp_path):
+    """A chain of two tiles hands its acc64 sums down the cascade."""
+    model = _dense_model(TensorProto.INT16, TensorProto.INT8, out_features=16, in_features=64)
+    model.opset_import[0].version = 21  # int16 QuantizeLinear
+    from helpers import assert_x86_matches_onnx
+
+    feeds = {'x_q': np.random.default_rng(1).integers(-120, 120, size=(8, 64)).astype(np.int16)}
+    directives = {'dense': {'parallelism': {'cas_length': 2}}}
+    assert_x86_matches_onnx(model, feeds, directives, tmp_path, max_code_diff=0, part='xc2ve3858-ssva2112-2mp-e-s')
+
+
 @pytest.mark.parametrize(
     'part', ['xcve2802-vsvh1760-2mp-e-s', 'xc2ve3858-ssva2112-2mp-e-s'], ids=['aie-ml', 'aie-mlv2']
 )

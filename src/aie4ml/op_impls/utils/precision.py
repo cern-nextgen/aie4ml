@@ -195,6 +195,8 @@ def resolve_operand_precision(node, device) -> tuple[Dict[str, AIEDataType], str
         )
 
     acc_tag = infer_accumulator_tag(device, resolved['lhs'], resolved['rhs'])
+    if device.generation == 'AIE-MLV2' and int(resolved['lhs'].width) == 16:
+        acc_tag = 'acc64'  # AIE-MLv2's int16 x int8 mmul accumulates in acc64, which its cascades then carry
     return resolved, acc_tag
 
 
