@@ -98,6 +98,37 @@ def test_a_bias_finer_than_its_accumulator_is_an_error(tmp_path):
     lower(_model(b1_frac=13, b1_step=2), tmp_path / 'even', part=PART)
 
 
+@pytest.mark.parametrize('four_bit', ['weights', 'activations'])
+def test_a_four_bit_tensor_is_refused_as_int8_would_hold_it(tmp_path, four_bit):
+    """No kernel computes in 4 bits: an INT4 weight, or a quantizer to INT4, is refused, naming int8, which holds its
+    values exactly."""
+    w_type, h_type = (
+        (TensorProto.INT4, TensorProto.INT8) if four_bit == 'weights' else (TensorProto.INT8, TensorProto.INT4)
+    )
+    nodes: list = []
+    dq(nodes, 'x_q', 'x', 'x')
+    dq(nodes, 'w_q', 'w', 'w')
+    nodes.append(helper.make_node('MatMul', ['x', 'w'], ['mm'], name='fc'))
+    qdq(nodes, 'mm', 'y', 'y')
+    model = make_model(
+        'four_bit',
+        nodes=nodes,
+        inputs=[('x_q', TensorProto.INT8, [ROWS, FEATURES])],
+        outputs=[('y', TensorProto.FLOAT, [ROWS, FEATURES])],
+        initializers=[
+            *qparams('x', frac=5),
+            helper.make_tensor('w_scale', TensorProto.FLOAT, [], [2.0**-3]),
+            helper.make_tensor('w_zp', w_type, [], [0]),
+            helper.make_tensor('w_q', w_type, [FEATURES, FEATURES], [i % 7 - 3 for i in range(FEATURES * FEATURES)]),
+            helper.make_tensor('y_scale', TensorProto.FLOAT, [], [2.0**-2]),
+            helper.make_tensor('y_zp', h_type, [], [0]),
+        ],
+        opset=21,
+    )
+    with pytest.raises(ValueError, match='int4 has no kernel, which compute in 8 bits and more; quantize it as int8'):
+        lower(model, tmp_path, part=PART)
+
+
 @pytest.mark.requires_vitis
 def test_quantizers_behind_a_bias_relu_scale_and_residual_match_onnx(tmp_path):
     feeds = {'x_q': np.random.default_rng(5).integers(-64, 64, size=(ROWS, FEATURES), dtype=np.int8)}

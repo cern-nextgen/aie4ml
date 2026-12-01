@@ -13,7 +13,7 @@ import numpy as np
 from ...aie_types import QuantIntent
 from .context import OnnxImportContext
 from .registry import onnx_handler
-from .utils import dequantize_data, intent_from_qparams
+from .utils import FOUR_BIT, dequantize_data, four_bit, intent_from_qparams
 
 _ONNX_INT_ELEM_TYPE_TO_NP = {2: np.uint8, 3: np.int8, 4: np.uint16, 5: np.int16, 6: np.int32, 7: np.int64}
 
@@ -131,6 +131,8 @@ def _dequantize_linear(ctx: OnnxImportContext, node, node_name: str, _directives
         return
 
     if src_name in ctx.input_shapes:
+        if ctx.input_dtypes[src_name] in FOUR_BIT:
+            raise four_bit(src_name, ctx.input_dtypes[src_name])
         raw_np_dtype = _ONNX_INT_ELEM_TYPE_TO_NP.get(ctx.input_dtypes[src_name])
         if raw_np_dtype is None:
             raise ValueError(f'{node_name}: direct DequantizeLinear on graph input requires integer input type.')

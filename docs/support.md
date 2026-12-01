@@ -235,7 +235,8 @@ stream through it.
   Transpose(0,3,1,2) -> Conv`; a graph whose input is NCHW is not reinterpreted. Opset 21 or later is needed for
   int16 QuantizeLinear. Axes of extent 1 are dropped (a sequence-first `[T, 1, D]` is `[T, D]`); inputs and outputs
   keep their declared shapes. Attention as exporters emit it -- a packed Q, K, V projection, all heads in one op --
-  is rewritten head by head.
+  is rewritten head by head. A 4-bit integer tensor (INT4, UINT4) is refused: no kernel computes in fewer than 8
+  bits, and int8 holds its values exactly.
 - **hls4ml**: Keras 3 and QKeras v3 through hls4ml 1.4 (or the upstream commit in the README). Supported layers:
   Dense, Conv2D, DepthwiseConv2D, QConv2DBatchnorm, MaxPooling2D, Flatten, ReLU activations and LayerNormalization.
   A SeparableConv2D must be split into its depthwise and pointwise layers. Convert with `bit_exact=True`, as without
