@@ -18,6 +18,7 @@ from ....ir.graph import (
 from ....quant_utils import quantize_to_int
 from ...base import (
     PING_PONG_BANKS,
+    STACK_BANK_RESERVED_BYTES,
     BufferLocation,
     OpImplVariant,
     StreamLocation,
@@ -613,13 +614,47 @@ def _check_stream_rows(node, config: DenseConfig, axes) -> None:
         )
 
 
+# the stream kernels' stack (dense_bias_relu_graph.h) and ADF's system data beside it, as STACK_BANK_RESERVED_BYTES
+# counts beside a 1 KB stack
+STREAM_STACK_BYTES = 2048 + STACK_BANK_RESERVED_BYTES - 1024
+
+
+def _check_stream_bank(node, config: DenseConfig, stream_in: bool, stream_out: bool) -> None:
+    """A stream kernel keeps its bands in static arrays (dense_bias_relu_stream.cpp), in its stack's bank beside the
+    stack, ADF's system data and, in a chain's first kernel, the bias: a streamed LHS's two raw bands and its re-tiled
+    one, an emitted output's two bands (measured: AIE1's 4 KB of output bands at N=512 fail the mapper)."""
+    band = 2 * int(config.microtiling.microtile_m)
+    k = int(config.io_views[input_tensor_for_role(node, 'lhs').name].tile_inner)
+    n = int(config.io_views[node.outputs[0].name].tile_inner)
+    lhs = 3 * band * k * element_bytes(config.precision['lhs']) if stream_in else 0
+    out = 2 * band * n * element_bytes(config.precision['output']) if stream_out else 0
+    bias = n * element_bytes(config.precision['bias'])
+    chained = int(config.parallelism.cas_length) > 1
+    most = max(bias + lhs + (0 if chained else out), lhs + out if chained else 0)
+    if STREAM_STACK_BYTES + most > int(config.bank_mem_bytes):
+        raise ConfigRefused(
+            f'{node.name}: its stream bands and bias ({most} bytes) and its stack overflow the {config.bank_mem_bytes}'
+            '-byte bank they share; split its features over more tiles.'
+        )
+
+
+class _StreamBankMixin:
+    """Dense with a stream end, whose kernels' bands share their stack's bank (`_check_stream_bank`)."""
+
+    def validate_config(self, node: OpNode, config: DenseConfig, device) -> None:
+        super().validate_config(node, config, device)
+        _check_stream_bank(
+            node, config, self.input_port_kind == PORT_KIND_STREAM, self.output_port_kind == PORT_KIND_STREAM
+        )
+
+
 def _stream_locations(config, anchor_row, group: str) -> tuple:
     return tuple(
         StreamLocation(g, p, col, row) for g, p, row, col, _ in cascade_ports(config, anchor_row) if g == group
     )
 
 
-class _StreamInputDenseMixin:
+class _StreamInputDenseMixin(_StreamBankMixin):
     """Dense whose LHS arrives on a core stream in row order, re-tiled in registers instead of by a DMA."""
 
     input_port_kind: ClassVar[str] = PORT_KIND_STREAM
@@ -640,7 +675,7 @@ class _StreamInputDenseMixin:
         _check_stream_rows(node, config, [('K', config.microtiling.microtile_k, config.precision['lhs'])])
 
 
-class _StreamOutputDenseMixin:
+class _StreamOutputDenseMixin(_StreamBankMixin):
     """Dense whose output leaves on a core stream in row order, emitted band by band as it is computed."""
 
     output_port_kind: ClassVar[str] = PORT_KIND_STREAM

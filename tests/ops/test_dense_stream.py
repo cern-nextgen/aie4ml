@@ -188,6 +188,28 @@ def test_stream_dense_refuses_unstageable_microtile(stream_dense_model, tmp_path
         lower(stream_dense_model, tmp_path, directives, part=AIE1_PART)
 
 
+@pytest.mark.parametrize('n_out, refused', [(512, True), (256, False)])
+def test_stream_dense_refuses_bands_overflowing_the_stack_bank(tmp_path, n_out, refused):
+    """AIE1's single stream-output kernel of 512 int8 features: two 4-row bands of 2 KB each, the 2 KB bias and the
+    stack overflow its 8 KB bank, which the mapper cannot place; half the features fit."""
+    nodes: list = [helper.make_node('DequantizeLinear', ['x_q', 'x_scale', 'x_zp'], ['x'], name='x_dq')]
+    inits: list = [*_qparams('x', frac=FRAC)]
+    _dense(nodes, inits, 'x', 'y', 'l1', 8, n_out, relu=True, seed=1)
+    model = make_model(
+        'stream_bank',
+        nodes=nodes,
+        inputs=[('x_q', TensorProto.INT8, [ROWS, 8])],
+        outputs=[('y', TensorProto.FLOAT, [ROWS, n_out])],
+        initializers=inits,
+    )
+    directives = {'l1': {'ports': {'outputs': 'stream'}, 'parallelism': {'cas_num': 1, 'cas_length': 1}}}
+    if refused:
+        with pytest.raises(ConfigRefused, match=r'overflow the 8192-byte bank they share'):
+            lower(model, tmp_path, directives, part=AIE1_PART)
+    else:
+        lower(model, tmp_path, directives, part=AIE1_PART)
+
+
 # --------------------------------------------------------------------------- #
 # numerics -- needs Vitis
 # --------------------------------------------------------------------------- #
