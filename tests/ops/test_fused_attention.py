@@ -229,6 +229,23 @@ def test_a_lone_tile_past_a_bank_is_refused_and_a_pair_fits(tmp_path):
     lower(_head(128, 64), tmp_path / 'two', {**handed_over, 'attn': parallelism(8, cas_length=2)}, part=AIE_ML)
 
 
+@pytest.mark.parametrize('queries, refused', [(64, True), (32, False)])
+def test_a_chains_queries_and_their_bias_share_a_bank(tmp_path, queries, refused):
+    """A chain's first tile reads its rows of Q and of the bias from one bank: 64 rows of 48 columns and of a 128-token
+    int16 bias overflow 16 KB, which Vitis's placer fails without saying why; 32 rows fit."""
+    from aie4ml.cost.variants import DESCRIPTORS
+    from aie4ml.op_impls.registry import get_op_impl_registry
+
+    variant = next(v for v in get_op_impl_registry().candidates('attention') if v.variant_id == 'attention.bias.i8.v1')
+    point = dict(tokens=128, queries=queries, head_dim=48, model_dim=16, bias=16, logits=8, microtile_rows=8)
+    model, directives, _ = DESCRIPTORS['attention'].space.build('attn', point, 1, variant)
+    if refused:
+        with pytest.raises(ConfigRefused, match='B of queries and bias in a bank of 16384'):
+            lower(model, tmp_path, directives, part=AIE_ML)
+    else:
+        lower(model, tmp_path, directives, part=AIE_ML)
+
+
 def test_a_lone_tile_spilling_past_its_stack_leaves_the_projections_and_a_pair_takes_them(tmp_path):
     """Projected, 64 keys and values of head dimension 64 leave a lone tile 5 KB of stack beside their scratch, under
     the 8 KB it spills: Dense ops project them; a pair keeps the keys on one tile, the values on the other."""

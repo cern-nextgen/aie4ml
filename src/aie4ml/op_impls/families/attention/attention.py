@@ -23,6 +23,7 @@ from .common import (
     stack_bytes,
     storage_precision,
     stored_microtile,
+    tokens_of,
 )
 from .config import AttentionConfig
 
@@ -153,6 +154,14 @@ class AttentionBiasOpImplVariant(AttentionOpImplVariant):
             return False
         products = sum(int(input_tensor_for_role(node, role).precision.frac) for role in ('q', 'k'))
         return bias_shift(node, products) is not None
+
+    def resolve(self, node: OpNode, device, directives, input_contracts) -> AttentionConfig:
+        config = super().resolve(node, device, directives, input_contracts)
+        # in each ping-pong bank a chain's first tile reads them from: its queries' rows of Q and of the bias
+        tokens = tokens_of(node)
+        rows = tokens // int(config.parallelism.cas_num)
+        check_bank(node, device, rows * (config.columns + tokens * config.bias_bits // 8), 'queries and bias')
+        return config
 
     def build_ports(self, node: OpNode, config: AttentionConfig) -> PortMap:
         ports = super().build_ports(node, config)
