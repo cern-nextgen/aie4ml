@@ -25,6 +25,7 @@ from .placement import (
     Placed,
     PlacementInfeasibleError,
     PlacementOutranked,
+    PlacementUnpacked,
     _places,
     pair_offsets,
 )
@@ -35,6 +36,7 @@ _WORKERS = 8
 # The layout only orders placements the ranking ties: each of its solves keeps the best found in this deterministic
 # time, as proving it the best on a large array takes minutes for nothing the design gains.
 _LAYOUT_TIME = 30.0
+_PACK_TIME = 10.0  # `_unpacked`'s deterministic time: its packings are proven or found in milliseconds
 
 
 def solve_placement(
@@ -56,7 +58,10 @@ def solve_placement(
 
     It is ranked without the streams' routes, within `_window` from column `first`: a relaxation, so where its best
     placement's streams fit (`_routes`), that is the best. Only where they do not is it ranked again with the routes, on
-    the whole array, from that placement."""
+    the whole array, from that placement. A graph whose ops do not even pack (`_unpacked`) is refused first."""
+    unpacked = _unpacked(graph, W, H)
+    if unpacked is not None:
+        raise PlacementUnpacked(f'no placement exists: {unpacked}.')
     ranking = tuple(criterion for criterion in order if criterion[0] in PLACED)
     relaxed = _Model(graph, W, H, _window(graph, W, H, first))
     criteria = relaxed.estimate()
@@ -175,6 +180,104 @@ def _window(graph: GraphSpec, W: int, H: int, first: int) -> Optional[range]:
         return None
     start = max(0, min(first, W - width))
     return range(start, start + width)
+
+
+def _unpacked(graph: GraphSpec, W: int, H: int) -> Optional[str]:
+    """Why no placement exists where the ops do not even pack, else None: per memory bank, the tiles each op claims it
+    in at every anchor row whatever it shares -- `KERNEL_BANKS` on its kernels' tiles, a buffer's banks unless some
+    placement reads it in its producer's with the two ops apart (`pair_offsets`) -- no two ops' overlapping, as
+    `_Model`'s claims rule has it. Where every op claims within its own rows, one claiming all of them owns its columns,
+    which leave the array, and the rest pack in the columns left wherever they fit (ops alike in a whole column are
+    many ways of one packing, which CP-SAT cannot prove none of in its time); else they pack where `_places` puts
+    them. A relaxation, so it refuses only a graph no placement holds; None too where `_PACK_TIME` tells neither."""
+    shareable = defaultdict(set)  # the input ports some placement reads in their producer's buffer, the ops apart
+    for edge in graph.edges:
+        if not (edge.shareable or edge.shared):
+            continue
+        src, dst = graph.specs[edge.src].rect, graph.specs[edge.dst].rect
+        for src_port, dst_port in edge.port_pairs:
+            offsets = pair_offsets(
+                src, edge.src_group, src_port, dst, edge.dst_group, dst_port, H, graph.alternating_horizontal
+            )
+            if any(
+                off >= src.w or off + dst.w <= 0 or dst_row >= src_row + src.h or dst_row + dst.h <= src_row
+                for (src_row, dst_row), found in offsets.items()
+                for off in found
+            ):
+                shareable[edge.dst].add((edge.dst_group, dst_port))
+    claims: Dict[Any, Dict[str, tuple]] = defaultdict(dict)  # bank -> op -> its boxes (col, row, width, height)
+    for name, spec in graph.specs.items():
+        w, h = spec.rect.w, spec.rect.h
+        cells = None
+        for row in range(H - h + 1):
+            at = {bank: {(col, r) for col in range(w) for r in range(h)} for bank in KERNEL_BANKS}
+            for loc in spec.rect.locations_at(row):
+                if (loc.port_group, loc.port) not in shareable[name]:
+                    for bank in loc.banks:
+                        at.setdefault(bank, set()).add((loc.rel_col, loc.rel_row))
+            cells = at if cells is None else {bank: cells[bank] & at.get(bank, set()) for bank in cells}
+        for bank, found in cells.items():
+            if found:
+                claims[bank][name] = _boxes(found)
+    layers = {}  # banks every op claims alike are one rule
+    for bank, by_op in claims.items():
+        layers.setdefault(tuple(sorted(by_op.items())), (bank, by_op))
+    for bank, by_op in layers.values():
+        boxes = dict(by_op)
+        rows = {name: graph.specs[name].rect.h for name in boxes}
+        own_rows = all(0 <= row and row + bh <= rows[name] for name, found in boxes.items() for _, row, _, bh in found)
+        width = W + 1  # with the column west of the region, which buffers may take
+        if own_rows:
+            whole = [name for name, found in boxes.items() if len(found) == 1 and found[0][3] == H]
+            width -= sum(boxes.pop(name)[0][2] for name in whole)
+            if width < 0:
+                return f"its ops spanning the array's rows take {-width} columns more than it has, with their buffers"
+        model = cp_model.CpModel()
+        xs, ys, alike = [], [], defaultdict(list)
+        for name, found in boxes.items():
+            spec = graph.specs[name]
+            low_col, low_row = min(c for c, _, _, _ in found), min(r for _, r, _, _ in found)
+            high_col, high_row = max(c + bw for c, _, bw, _ in found), max(r + bh for _, r, _, bh in found)
+            if own_rows:  # anywhere in the columns left
+                x, y = model.NewIntVar(-low_col, width - high_col, ''), model.NewIntVar(-low_row, H - high_row, '')
+            else:  # its kernels in the array, its buffers up to a column west and a row south of it
+                x = model.NewIntVar(max(0, -1 - low_col), min(W - spec.rect.w, W - high_col), '')
+                y = model.NewIntVar(max(0, -1 - low_row), min(H - spec.rect.h, H - high_row), '')
+            for col, row, bw, bh in found:
+                xs.append(model.NewIntervalVar(x + col, bw, x + col + bw, ''))
+                ys.append(model.NewIntervalVar(y + row, bh, y + row + bh, ''))
+            alike[found, spec.rect.w, spec.rect.h].append(x * (H + 1) + y)  # ops alike in where they may lie
+        model.AddNoOverlap2D(xs, ys)
+        for places in alike.values():
+            for before, after in zip(places, places[1:]):
+                model.Add(before <= after)
+        solver = cp_model.CpSolver()
+        solver.parameters.max_deterministic_time = _PACK_TIME
+        solver.parameters.num_workers = 1
+        if solver.Solve(model) == cp_model.INFEASIBLE:
+            return f'the tiles its ops claim memory bank {bank} in, whatever they share, do not pack in the array'
+    return None
+
+
+def _boxes(cells) -> tuple:
+    """`cells` (col, row) as rectangles (col, row, width, height): each column's runs of rows, those alike in adjacent
+    columns merged."""
+    runs = defaultdict(list)
+    for col in sorted({col for col, _ in cells}):
+        rows = sorted(row for c, row in cells if c == col)
+        start = rows[0]
+        for previous, row in zip(rows, [*rows[1:], None]):
+            if row != previous + 1:
+                runs[start, previous - start + 1].append(col)
+                start = row
+    found = []
+    for (row, height), cols in runs.items():
+        start = cols[0]
+        for previous, col in zip(cols, [*cols[1:], None]):
+            if col != previous + 1:
+                found.append((start, row, previous - start + 1, height))
+                start = col
+    return tuple(sorted(found))
 
 
 def _routes(

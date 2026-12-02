@@ -225,6 +225,24 @@ def test_a_design_placement_finds_nothing_for_in_its_time_is_cut_unproven(tmp_pa
     assert 'a design found no placement within AIEConfig PlacerTime' in ctx.ir.optimizer['doubts']
 
 
+def test_a_design_whose_ops_do_not_pack_takes_a_refusal_not_a_build(tmp_path, monkeypatch):
+    """Every design of more than three tiles fails the placer's packing check: each is cut with the designs placement
+    sees alike as a check's refusal, so the one build SearchBuilds allows places a design."""
+    place = placement.PlaceKernels.transform
+
+    def unpacked_when_full(self, ctx):
+        rects = [placement.instance_rect(inst, 0) for inst in ctx.ir.execution]
+        if sum(rect.w * rect.h for rect in rects) > 3:
+            raise placement.PlacementUnpacked('no placement exists: its ops do not pack')
+        return place(self, ctx)
+
+    monkeypatch.setattr(placement.PlaceKernels, 'transform', unpacked_when_full)
+    config = {'Optimize': 'throughput', 'MaxTiles': 8, 'SearchBuilds': 1}
+    ctx = lower(_wide_model(), tmp_path, part=PART, aie_config=config)
+    assert ctx.ir.optimizer['tiles'] <= 3
+    assert not any('PlacerTime' in doubt for doubt in ctx.ir.optimizer['doubts'])
+
+
 _REFUSED = object()  # the outcome of a build a check refuses
 
 

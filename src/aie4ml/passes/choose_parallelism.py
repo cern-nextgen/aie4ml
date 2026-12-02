@@ -56,6 +56,7 @@ from .placement import (
     PlaceKernels,
     PlacementInfeasibleError,
     PlacementOutranked,
+    PlacementUnpacked,
     instance_rect,
     pair_offsets,
     share_offsets,
@@ -1246,12 +1247,18 @@ class _Search:
         (`_ranks_no_better`), as is one whose placement cannot rank it better than `best` (`PlacementOutranked`),
         which placement then spares ranking; a design placement finds no placement for with every design placement
         sees alike (`_Placed`) -- where placement found none only within its time, the design found is not proven the
-        best; both in every search (`_Shared`). Any other refusal is cut alone, and takes none of the builds AIEConfig
-        SearchBuilds allows but one of the refusals AIEConfig SearchRefusals allows."""
+        best; both in every search (`_Shared`). Any other refusal takes none of the builds AIEConfig SearchBuilds allows
+        but one of the refusals AIEConfig SearchRefusals allows, and is cut alone -- but one whose ops do not even pack
+        (`PlacementUnpacked`), cut with every design placement sees alike."""
         alternatives, shared = self.alternatives, self.shared
         built = self._build(bound, best)
-        if isinstance(built, ConfigRefused) and not isinstance(built, (PlacementOutranked, PlacementInfeasibleError)):
-            self.cuts.append(_groups(alternatives, _keys(alternatives, picks, id), id))
+        unpacked = isinstance(built, PlacementUnpacked)
+        searched = isinstance(built, (PlacementOutranked, PlacementInfeasibleError)) and not unpacked  # by the placer
+        if isinstance(built, ConfigRefused) and not searched:  # a check's refusal
+            if unpacked:
+                shared.unplaced.append(_keys(alternatives, picks, _placed))
+            else:
+                self.cuts.append(_groups(alternatives, _keys(alternatives, picks, id), id))
             shared.unbuilt[str(built)] += 1
             shared.refused += 1
             why = str(built).splitlines()[0]

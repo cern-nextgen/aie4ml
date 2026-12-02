@@ -148,6 +148,11 @@ class PlacementInfeasibleError(ConfigRefused):
         self.proven = proven
 
 
+class PlacementUnpacked(PlacementInfeasibleError):
+    """Raised before the placer searches, where the ops do not even pack in the array: a check's refusal, which the
+    design search counts as one, not as a build."""
+
+
 class PlacementOutranked(ConfigRefused):
     """Raised when no placement ranks the design better than the one the search asks it to beat
     (`PlaceKernels` beat, `ranking.to_beat`); `proven` False where the placer only found none in its time."""

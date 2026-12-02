@@ -11,6 +11,7 @@ from aie4ml.passes.placement import (
     GraphSpec,
     NodeSpec,
     PlacementInfeasibleError,
+    PlacementUnpacked,
     Rect,
     pair_offsets,
 )
@@ -150,6 +151,19 @@ def test_placement_makes_every_required_share_or_refuses():
     assert all(stacked[f'm{k + 1}'].x == stacked[f'm{k}'].x + 1 for k in range(4))  # the chain still shares
     with pytest.raises(PlacementInfeasibleError):
         _place(_tail_graph(tail_shared=False), 8, 8)
+
+
+def test_ops_that_cannot_pack_are_refused_before_the_solver_searches():
+    """Two eight-row ops and three four-row ones, each holding its input in its west column: on seven columns their
+    tiles and buffers fill the array exactly, but the eight-row ops take four columns whole and the four-row ones,
+    two high in a column, four more. The packing check refuses it at once; one column wider, it places."""
+    graph = GraphSpec(
+        {name: _column_op(name, rows) for name, rows in {'a': 8, 'b': 8, 'c': 4, 'd': 4, 'e': 4}.items()}, [], PORTS
+    )
+    with pytest.raises(PlacementUnpacked, match='memory bank 0 in, whatever they share, do not pack'):
+        _place(graph, 6, 8)
+    placed, _, _ = _place(graph, 7, 8)
+    assert len(placed) == 5
 
 
 def _split_heads_model(whole_reader: bool):
