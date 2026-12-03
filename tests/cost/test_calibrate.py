@@ -2,6 +2,10 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 from aie4ml.cost.calibrate import ROLES, Plan
@@ -123,6 +127,42 @@ def test_a_design_vitis_fails_to_build_is_refused_once_and_calibration_goes_on(t
     assert calibrate._build(plan, plan.designs(), calibrate.Evidence(evidence.path), 1, False, CHECKED) == failed
     plan.drop(failed)
     assert plan.designs() == []
+
+
+# A worker's build past its limit: a tool in a session of its own, as the AIE compiler starts one, forking another,
+# its output read as `AIEModel.build` reads make's.
+SLOW_BUILD = """
+import subprocess
+from aie4ml.cost import calibrate
+from aie4ml.errors import BuildFailed
+calibrate.BUILD_LIMIT = 1
+try:
+    with calibrate._limited('slow'):
+        script = 'echo $$ > {pids}; sleep 60 & echo $! >> {pids}; wait'
+        if subprocess.run(['setsid', 'sh', '-c', script], capture_output=True).returncode:
+            raise BuildFailed('make failed')
+except BuildFailed as error:
+    print(error)
+"""
+
+
+def test_a_build_past_its_limit_is_stopped_whole_and_fails(tmp_path):
+    from aie4ml.cost import calibrate
+
+    pids = tmp_path / 'pids'
+    env = {**os.environ, 'PYTHONPATH': str(Path(calibrate.__file__).parents[2])}
+    run = subprocess.run(
+        [sys.executable, '-c', SLOW_BUILD.format(pids=pids)], capture_output=True, text=True, env=env, timeout=30
+    )
+    assert run.stdout.strip() == 'slow: stopped after building 1 s', run.stderr[-2000:]
+    assert not any(_alive(int(pid)) for pid in pids.read_text().split())
+
+
+def _alive(pid: int) -> bool:
+    try:
+        return Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()[0] != 'Z'
+    except FileNotFoundError:
+        return False
 
 
 def test_a_design_failing_to_simulate_leaves_its_kernels_compiled_records(tmp_path, monkeypatch):

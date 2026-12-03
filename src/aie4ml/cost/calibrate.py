@@ -11,10 +11,10 @@ those an earlier run measured, held out as it held them; compiles each kernel on
 compile; simulates a few for stalls, once while their kernels compile to the same schedule (`Evidence.add`); adds points
 where a loop class has no fit or its held-out kernels miss the `--gate`, and holds out kernels of classes no point is of
 until the fit carries to them. Before any long build it checks the installed compiler's listings against the
-simulator. After `transport.VEHICLE` it fits the target's boundary, cascade link and handoff setups through `estimate`
-on simulated single kernels, chains and the transport benchmarks (aie4ml.cost.transport); a run without it takes an
-earlier one's. After every variant it writes the generation's artifact into the package (`ARTIFACTS`), so a run stopped
-early keeps the variants it finished.
+simulator. A build past `BUILD_LIMIT` is stopped and fails as any other. After `transport.VEHICLE` it fits the
+target's boundary, cascade link and handoff setups through `estimate` on simulated single kernels, chains and the
+transport benchmarks (aie4ml.cost.transport); a run without it takes an earlier one's. After every variant it writes
+the generation's artifact into the package (`ARTIFACTS`), so a run stopped early keeps the variants it finished.
 """
 
 from __future__ import annotations
@@ -31,6 +31,7 @@ import shutil
 import signal
 import sys
 import tempfile
+import threading
 import warnings
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -62,6 +63,9 @@ UNBUILT = (ConfigRefused, NotImplementedError, SearchLimit)
 ROLES = {word: role for descriptor in DESCRIPTORS.values() for word, role in descriptor.roles.items()}
 FIT, VALIDATE, GROW = 16, 4, 8  # points per group and chain length: first fit and validation, and more per round
 BATCH = 8  # compile-only designs a compile takes at once: 21 s a kernel, against 51 alone (AIE-MLv2)
+# s a build may run before it is stopped as failed: chess's register allocation can iterate without end (AIE-ML
+# attention, under 25 min alone where it converges)
+BUILD_LIMIT = 2 * 3600
 # Graph iterations simulated: their six output gaps hold whole periods of a pipeline whose outputs alternate every one,
 # two or three samples (ping-pong buffers), so their mean is the steady interval.
 ITERATIONS = 7
@@ -275,7 +279,8 @@ def _least_listing(job) -> Path:
     name = f'least_{model.graph.name}_{digest(directives)}'
     shutil.rmtree(out / name, ignore_errors=True)
     m = _lowered(model, directives, part, name, out, written=True)
-    m.build('compile', jobs=threads, log_to_stdout=False)
+    with _limited(name):
+        m.build('compile', jobs=threads, log_to_stdout=False)
     report = json.loads((out / name / 'Work' / 'reports' / 'compiler_report.json').read_text())
     ours = {sanitize_identifier(i.name) for i in m.context.ir.execution if i.variant.variant_id == variant_id}
     tile = next((kernel.tile for kernel in compiled_kernels(report, ROLES) if kernel.graph in ours), None)
@@ -830,7 +835,8 @@ def _kernels(job, out: Path) -> Dict[str, Dict]:
     m = _lowered(model, directives, part, name, out, written=True)
     if simulate:
         (out / name / _WRITTEN).write_text(_written(out / name))
-    m.build('all' if simulate else 'compile', jobs=threads, log_to_stdout=False)
+    with _limited(name):
+        m.build('all' if simulate else 'compile', jobs=threads, log_to_stdout=False)
     if simulate:
         with _quiet():
             m.predict(feeds, simulator='aie', quantize_in=False, dequantize_out=False, aie_profile=True)
@@ -871,6 +877,57 @@ def _kernels(job, out: Path) -> Dict[str, Dict]:
             'wrapper': wrapper,
             'cycles': cycles,
         }
+    return found
+
+
+@contextlib.contextmanager
+def _limited(name: str):
+    """A build in a pool worker, stopped past `BUILD_LIMIT` (`_stop_builds`) and raised as failed."""
+    stopped = threading.Event()
+
+    def stop():
+        stopped.set()
+        _stop_builds()
+
+    timer = threading.Timer(BUILD_LIMIT, stop)
+    timer.start()
+    try:
+        yield
+    except BuildFailed as error:
+        if stopped.is_set():
+            raise BuildFailed(f'{name}: stopped after building {BUILD_LIMIT} s') from error
+        raise
+    finally:
+        timer.cancel()
+
+
+def _stop_builds() -> None:
+    """Kill every process below this one, a pool worker: its build's. The compiler starts a session of its own, out of
+    any process group's reach, so each is stopped first, until none is left to fork or be orphaned."""
+    stopped = set()
+    while found := _descendants(os.getpid()) - stopped:
+        for pid in found:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGSTOP)
+        stopped |= found
+    for pid in stopped:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+
+
+def _descendants(root: int) -> set:
+    """The live processes below `root`."""
+    children = defaultdict(list)
+    for stat in Path('/proc').glob('[0-9]*/stat'):
+        with contextlib.suppress(OSError):
+            state, parent = stat.read_text().rsplit(')', 1)[1].split()[:2]
+            if state != 'Z':
+                children[int(parent)].append(int(stat.parent.name))
+    found, todo = set(), [root]
+    while todo:
+        below = children[todo.pop()]
+        found.update(below)
+        todo.extend(below)
     return found
 
 
