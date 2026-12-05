@@ -44,13 +44,13 @@ from collections import defaultdict
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
+from ..aie_config import configured
 from ..cost.costs import costs
 from ..errors import ConfigRefused
 from ..ir import get_backend_context
 from ..ir.graph import ExecutionIR, ExecutionValue, OpNode
 from ..op_impls.family_registry import get_family_resolver_registry
 from .base import AIEPass, run_aie_passes
-from .budget import budget, effort
 from .cpsat import cp_model
 from .placement import (
     PlaceKernels,
@@ -61,7 +61,7 @@ from .placement import (
     pair_offsets,
     share_offsets,
 )
-from .ranking import PLACED, RANKING, TRADED, UNTAKEN, Trade, optimize_mode, rank, solve_ranked, to_beat
+from .ranking import PLACED, RANKING, TRADED, UNTAKEN, Trade, rank, solve_ranked, to_beat
 from .resolve import convert_inputs, logical_values, output_contracts, resolve_instance
 from .shared_buffer import static_problem
 from .transport.classify import classify_connection, direct_unit, gathers
@@ -304,15 +304,6 @@ def _reserved_tiles(inst, shared_ports: set) -> int:
     return min(counts)
 
 
-def _trades(ctx, mode: str) -> bool:
-    """Whether the search trades over the fastest design (`ranking.Trade`): in 'latency' and 'throughput' mode, unless
-    AIEConfig Tradeoff is False."""
-    tradeoff = ctx.aie_config.get('Tradeoff', True)
-    if not isinstance(tradeoff, bool):
-        raise ValueError(f'AIEConfig Tradeoff={tradeoff!r} must be True or False.')
-    return tradeoff and mode != 'resource'
-
-
 def _refuse_unfused(ctx) -> None:
     """An op no family implements (an activation its producer does not fuse) runs nowhere: refused by name."""
     registry = get_family_resolver_registry()
@@ -373,14 +364,8 @@ class ChooseParallelism(AIEPass):
         from ..pipeline import DEFAULT_PIPELINE, SEARCHED_REWRITES
 
         ctx = get_backend_context(model_or_ctx)
-        mode = optimize_mode(ctx)
-        trades = _trades(ctx, mode)
-        device = ctx.device
-        max_tiles = int(
-            ctx.aie_config.get('MaxTiles', (device.columns - device.column_start) * (device.rows - device.row_start))
-        )
-        if max_tiles < 1:
-            raise ValueError(f'AIEConfig MaxTiles={max_tiles} must be positive.')
+        mode, max_tiles = configured(ctx, 'Optimize'), configured(ctx, 'MaxTiles')
+        trades = configured(ctx, 'Tradeoff') and mode != 'resource'  # over the fastest design (`ranking.Trade`)
 
         # a previous run's choice must not steer this one
         if ctx.ir.plain is not None:  # its rewrites undone, the passes before this one run again as configured now
@@ -396,7 +381,7 @@ class ChooseParallelism(AIEPass):
         _refuse_unfused(ctx)
         print(
             f"[aie4ml] Searching for a '{mode}' design within {max_tiles} AIE tiles at AIEConfig Effort "
-            f"'{effort(ctx)}'; this can take a minute...",
+            f"'{configured(ctx, 'Effort')}'; this can take a minute...",
             flush=True,
         )
         started = time.monotonic()
@@ -514,12 +499,12 @@ class _Search:
         self.ctx = ctx
         self.mode = mode
         self.max_tiles = max_tiles
-        self.search_time = budget(ctx, 'SearchTime')
+        self.search_time = configured(ctx, 'SearchTime')
         # the designs the searches of one graph build at most (`_best_buildable`): placement alone tells hand-overs some
         # placement shares each from those it shares together, so a bound may rank many designs better than they place
-        self.builds = int(budget(ctx, 'SearchBuilds'))
+        self.builds = configured(ctx, 'SearchBuilds')
         # the designs of one graph a check may refuse once built (`build`): each takes a build's time but no build
-        self.refusal_limit = int(budget(ctx, 'SearchRefusals'))
+        self.refusal_limit = configured(ctx, 'SearchRefusals')
         self.trade: Optional[Trade] = None  # the trade it searches over the fastest design found (`_traded`)
         device = ctx.device
         self.costs = costs(device)  # the cycles designs are ranked by

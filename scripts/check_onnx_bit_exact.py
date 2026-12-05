@@ -46,12 +46,10 @@ def _requantize_output(values: np.ndarray, *, width: int, signed: bool, frac: in
     return np.clip(quantized, lo, hi)
 
 
-def _load_config(path: Path | None, *, part: str, batch: int) -> dict:
+def _load_config(path: Path | None, *, part: str) -> dict:
     config = {} if path is None else json.loads(path.read_text())
     config['Part'] = part
-    aie_config = dict(config.get('AIEConfig', {}))
-    aie_config.update({'BatchSize': int(batch), 'Iterations': 1})
-    config['AIEConfig'] = aie_config
+    config['AIEConfig'] = {**config.get('AIEConfig', {}), 'Iterations': 1}
     return config
 
 
@@ -137,7 +135,7 @@ def main() -> None:
     args = parser.parse_args()
 
     output_dir = args.output_dir or (REPO_ROOT / 'scripts' / f'bitexact_{args.model.stem}')
-    config = _load_config(args.config, part=args.part, batch=args.batch)
+    config = _load_config(args.config, part=args.part)
 
     proto = _specialize_dynamic_batch(onnx.load(str(args.model)), args.batch)
 

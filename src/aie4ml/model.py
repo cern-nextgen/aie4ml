@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from .aie_config import check, configured
 from .errors import BuildFailed
 from .ir import get_backend_context
 from .ir.context import CONTEXT_ATTR, AIEBackendContext
@@ -43,6 +44,7 @@ class AIEModel:
 
     def run_pipeline(self) -> 'AIEModel':
         self.context.emitted = None
+        check(self.context.aie_config, self.context.device)  # as configured now
         run_aie_passes(self.context, [cls() for cls in DEFAULT_PIPELINE])
         return self
 
@@ -145,7 +147,7 @@ class AIEModel:
                 f'"{output_dir}" does not hold this model\'s project as configured now. Run write() or build() first.'
             )
         layout = build_io_layout(self)
-        prepared = prepare_inputs(layout, X, iterations=int(ctx.aie_config['Iterations']), quantize=quantize_in)
+        prepared = prepare_inputs(layout, X, iterations=configured(ctx, 'Iterations'), quantize=quantize_in)
         write_input_files(output_dir, layout, prepared, plio_width_bits=ctx.device.plio_width_bits)
         return layout
 

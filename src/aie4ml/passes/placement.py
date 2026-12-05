@@ -10,12 +10,12 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from ..aie_config import configured
 from ..cost.costs import costs
 from ..errors import ConfigRefused
 from ..ir import get_backend_context
 from ..op_impls.base import BufferLocation, StreamLocation
 from .base import AIEPass
-from .budget import budget
 from .shared_buffer import port_reach, static_problem
 from .transport.collect import TransportCollector
 from .transport.model import Connection
@@ -493,7 +493,7 @@ class PlaceKernels(AIEPass):
 
     def transform(self, model_or_ctx) -> bool:
         from .placement_solver import solve_placement, tidy_placement  # they build on this module's rules
-        from .ranking import RANKING, optimize_mode
+        from .ranking import RANKING
 
         ctx = get_backend_context(model_or_ctx)
         device = ctx.device
@@ -512,9 +512,9 @@ class PlaceKernels(AIEPass):
         if not graph.specs:
             return False
 
-        time = budget(ctx, 'PlacerTime')
+        time = configured(ctx, 'PlacerTime')
         first = int(device.preferred_column_start) - col_offset  # the layout packs from the PLIOs' columns
-        order = RANKING[optimize_mode(ctx)]
+        order = RANKING[configured(ctx, 'Optimize')]
         solved, _, estimate = solve_placement(graph, W, H, time, order, first, self._bound, self._beat)
         placed, shares, estimate = tidy_placement(graph, W, H, self._lam, self._mu, first, time, solved, estimate)
         buffers = _buffers(graph, placed, shares)

@@ -16,6 +16,7 @@ from typing import Any, Dict, List
 
 import numpy as np
 
+from .aie_config import configured
 from .ir import get_backend_context
 from .utils import sanitize_identifier
 
@@ -127,31 +128,10 @@ _BENCHMARK_TEMPLATE_DIR = 'pl/benchmark'
 _DEPLOYMENT_TEMPLATE_DIR = 'pl/deployment'
 
 
-# Hardware-emission vocabulary — the single source of truth both frontends validate against.
-PL_TARGETS = ('aie', 'hardware')
-PL_MEMORIES = ('uram', 'bram')
-PL_DATA_MOVER_MODES = ('benchmark', 'memory_stream', 'external_stream')
-
-
-def _one_of(cfg: Dict[str, Any], key: str, valid, default: str) -> None:
-    value = str(cfg.get(key, default)).lower()
-    if value not in valid:
-        raise ValueError(f'AIEConfig.{key} must be one of {valid}, got {cfg.get(key)!r}.')
-    cfg[key] = value
-
-
-def normalize_pl_config(aie_config: Dict[str, Any]) -> Dict[str, Any]:
-    _one_of(aie_config, 'Target', PL_TARGETS, 'aie')
-    _one_of(aie_config, 'PLMemory', PL_MEMORIES, 'uram')
-    _one_of(aie_config, 'PLDataMoverMode', PL_DATA_MOVER_MODES, 'benchmark')
-    aie_config['EnablePLTiming'] = bool(aie_config.get('EnablePLTiming', False))
-    return aie_config
-
-
 def emits_system(model_or_ctx) -> bool:
     """Return True when PL + host code should be emitted (``target='hardware'``)."""
     ctx = get_backend_context(model_or_ctx)
-    return ctx.aie_config['Target'] == 'hardware'
+    return configured(ctx, 'Target') == 'hardware'
 
 
 def _single_io_feat(ports_map: Dict[str, Any], direction: str, batch: int) -> int:
@@ -351,16 +331,16 @@ def build_system_io(model_or_ctx) -> Dict[str, Any]:
         )
     ifm_per_stream = _stream_words_512(gin_port, 'input')
     ofm_per_stream = _stream_words_512(gout_port, 'output')
-    iterations = int(ctx.aie_config['Iterations'])
+    iterations = configured(ctx, 'Iterations')
 
     # On-chip pool selection -- common to every mover (all bind_storage to URAM or BRAM).
-    pl_memory = ctx.aie_config['PLMemory']
+    pl_memory = configured(ctx, 'PLMemory')
     pl_mem_impl = 'BRAM' if pl_memory == 'bram' else 'URAM'
 
     # PL data-path style (benchmark single CU vs split deployment movers).
     # Resolve the mode FIRST -- the on-chip budget below is mode-specific.
-    pl_data_mover_mode = ctx.aie_config['PLDataMoverMode']
-    pl_plan = build_pl_plan(pl_data_mover_mode, n_ifm, n_ofm, ctx.aie_config['EnablePLTiming'])
+    pl_data_mover_mode = configured(ctx, 'PLDataMoverMode')
+    pl_plan = build_pl_plan(pl_data_mover_mode, n_ifm, n_ofm, configured(ctx, 'EnablePLTiming'))
     enable_pl_timing = pl_plan['enable_pl_timing']
 
     # On-chip budget is mode-specific, but BOTH count in BLOCKS -- the buffers are 512-bit

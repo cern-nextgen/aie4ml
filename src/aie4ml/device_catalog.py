@@ -61,6 +61,14 @@ PART_HELP = (
 )
 
 
+def device_keys() -> frozenset:
+    """The facts the catalog gives a device, which a configuration may override by name, and the placement region's
+    first column (ColumnStart), which only a configuration gives."""
+    catalog = load_device_catalog()
+    entries = [*catalog['generations'].values(), *catalog['parts'].values(), *catalog['platforms'].values()]
+    return frozenset({'AIECompilerTarget', 'Part', 'ColumnStart', *(key for entry in entries for key in entry)})
+
+
 def known_boards() -> str:
     catalog = load_device_catalog()
     return ', '.join(sorted([*catalog['platforms'], *catalog['parts']]))
@@ -79,11 +87,6 @@ def installed_platforms() -> list[str]:
 
 
 def resolve_device(part_name: Any, aie_cfg: Dict[str, Any]) -> tuple[DeviceSpec, Dict[str, Any]]:
-    if 'BatchSize' in aie_cfg:
-        raise ValueError(
-            "AIEConfig.BatchSize is not read: the batch is the leading axis of the model's input (with hls4ml, "
-            'convert_from_keras_model(batch_size=...)).'
-        )
     entry = lookup_device(part_name)
     if not entry and 'Columns' not in aie_cfg:
         raise ValueError(f'Unknown part "{part_name}". {PART_HELP.format(boards=known_boards())}')

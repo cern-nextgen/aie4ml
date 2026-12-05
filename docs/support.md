@@ -68,6 +68,10 @@ each design it bounds, builds or refuses as it goes, with the seconds it has tak
 | `'default'` | 300 | 4 | 64 | 400 |
 | `'thorough'` | 1200 | 16 | 256 | 1600 |
 
+`AIEConfig` takes these options, `Iterations`, `ComputeDtype` and the PL ones ([PL integration](README_PL_integration.md)),
+beside the device's facts (`aie_devices.json`), which a key of the same name overrides; any other key is an error
+(`aie4ml.aie_config`).
+
 A layer's split can be fixed per layer (`LayerDirectives` in the ONNX config, or the hls4ml layer config); the
 compiler keeps what is given and chooses the rest:
 

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from ..aie_config import check
 from ..device_catalog import resolve_device
 from ..ir.context import AIEBackendContext, ProjectConfig
 from ..ir.graph import ROUTE_MODES, STAGING_CONTRACTS, TENSOR_LAYOUTS
@@ -17,22 +18,18 @@ _DIRECTIVE_FIELDS = {
     'hccs': ('B', 'S', 'Dmax', 'param_sets', 'inv_shift', 'use_clb'),
 }
 DIRECTIVES = frozenset({*_DIRECTIVE_FIELDS, 'layout', 'ports', 'approximation', 'input_fold'})
-ITERATIONS = 8  # inferences one run of the graph computes (AIEConfig.Iterations) where the config names none
 LAYER_NODE_SUFFIX = '_aie'  # a layer's node is `<layer>_aie`
 
 
 def create_context(part: Any, aie_config: Dict[str, Any], project_config: ProjectConfig) -> AIEBackendContext:
     """A model's backend context: the device `part` names, and its AIE configuration completed from the device
-    catalog, the PL options normalized."""
-    from ..system_plan import normalize_pl_config
-
+    catalog, checked (`aie_config.check`)."""
     if not part:
         raise KeyError('the config names no Part (or AIEConfig.Part).')
-    device, merged = resolve_device(part, {'Iterations': ITERATIONS, **aie_config})
-    if int(merged['Iterations']) < 1:
-        raise ValueError(f"AIEConfig.Iterations counts the inferences a run computes, not {merged['Iterations']}.")
-    resolved = normalize_pl_config({**merged, 'Part': str(part)})
-    return AIEBackendContext(device=device, project_config=project_config, aie_config=resolved)
+    device, merged = resolve_device(part, aie_config)
+    merged['Part'] = str(part)
+    check(merged, device)
+    return AIEBackendContext(device=device, project_config=project_config, aie_config=merged)
 
 
 def _group(name: str, key: str, value: Any) -> Dict[str, Any]:

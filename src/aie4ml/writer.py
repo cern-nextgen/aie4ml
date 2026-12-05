@@ -7,6 +7,7 @@ from shutil import copyfile, rmtree
 
 from jinja2 import Environment, FileSystemLoader
 
+from .aie_config import configured
 from .op_impls.base import STACK_BANK, WEIGHT_BANK
 from .passes.shared_buffer import pinned_buffers
 from .serialization import dump_pipeline_ir
@@ -148,7 +149,7 @@ class AIEProjectEmitter:
             'layers': layers,
             'graph_plan': graph_plan,
             'plio_bitwidth': ctx.device.plio_width_bits,
-            'iterations': int(ctx.aie_config['Iterations']),
+            'iterations': configured(ctx, 'Iterations'),
             'pl_freq_mhz': float(ctx.device.pl_clock_mhz),
             'stack_bank': STACK_BANK,
             'weight_bank': WEIGHT_BANK,

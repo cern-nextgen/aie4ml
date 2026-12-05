@@ -1,7 +1,6 @@
 # Copyright 2025 D. Danopoulos, aie4ml
 # SPDX-License-Identifier: Apache-2.0
 
-import copy
 import logging
 import os
 
@@ -14,12 +13,9 @@ from hls4ml.model.optimizer import layer_optimizer, model_optimizer
 from hls4ml.model.optimizer.optimizer import ModelOptimizerPass
 from hls4ml.writer import get_writer
 
-from ...device_catalog import PART_HELP, known_boards, lookup_device
 from ...ir import get_backend_context
 from ...model import AIEModel
 from ...passes.base import run_pass
-from ...system_plan import normalize_pl_config
-from ..common import ITERATIONS
 
 log = logging.getLogger(__name__)
 
@@ -165,72 +161,47 @@ class AIEBackend(Backend):
     def convert_precision_string(cls, precision):
         return _FPGABackendHelper.convert_precision_string(precision)
 
-    def _get_device_info(self, part):
-        if part is None:
-            raise ValueError(f'No AIE part specified. {PART_HELP.format(boards=known_boards())}')
-        entry = lookup_device(part)
-        if not entry:
-            raise ValueError(f'Unknown part "{part}". {PART_HELP.format(boards=known_boards())}')
-        return entry
-
     def create_initial_config(
         self,
         part='xilinx_vek280_base_202610_1',
         plio_width_bits=None,
         pl_clock_freq_mhz=None,
         batch_size=1,
-        iterations=ITERATIONS,
+        iterations=None,
         column_start=None,
         row_start=None,
         namespace=None,
         write_tar=False,
         compute_dtype=None,
-        target='aie',
-        pl_memory='uram',
-        enable_pl_timing=False,
-        pl_data_mover_mode='benchmark',
-        optimize='resource',
+        target=None,
+        pl_memory=None,
+        enable_pl_timing=None,
+        pl_data_mover_mode=None,
+        optimize=None,
         max_tiles=None,
         effort=None,
         **_,
     ):
-        device_info = copy.deepcopy(self._get_device_info(part))
-
-        def _require(key):
-            if key not in device_info:
-                raise KeyError(f'Device catalog entry "{part}" missing required key "{key}".')
-            return device_info[key]
-
-        plio_width = plio_width_bits if plio_width_bits is not None else _require('PLIOWidthBits')
-        pl_freq = pl_clock_freq_mhz if pl_clock_freq_mhz is not None else _require('PLClockFreqMHz')
-        row_start_val = row_start if row_start is not None else _require('RowStart')
-        if 'MaxMemTileInPorts' not in device_info or 'MaxMemTileOutPorts' not in device_info:
-            raise KeyError(f'Device catalog entry "{part}" missing MaxMemTile port limits.')
-
-        config = {
+        """The configuration of an AIE project on `part`: the AIEConfig options and device facts given, every other one
+        its default (`aie_config.OPTIONS`) or the catalog's, which names the part (`device_catalog.resolve_device`)."""
+        given = {
+            'PLIOWidthBits': plio_width_bits,
+            'PLClockFreqMHz': pl_clock_freq_mhz,
+            'ColumnStart': column_start,
+            'RowStart': row_start,
+            'Iterations': iterations,
+            'Target': target,
+            'PLMemory': pl_memory,
+            'EnablePLTiming': enable_pl_timing,
+            'PLDataMoverMode': pl_data_mover_mode,
+            'Optimize': optimize,
+            'MaxTiles': max_tiles,
+            'Effort': effort,
+            'ComputeDtype': compute_dtype,
+        }
+        return {
             'Part': part,
-            'AIEConfig': {
-                'Device': _require('DeviceName'),
-                'Generation': _require('Generation'),
-                'Columns': _require('Columns'),
-                'Rows': _require('Rows'),
-                **({'ColumnStart': int(column_start)} if column_start is not None else {}),
-                'RowStart': row_start_val,
-                'PLIOWidthBits': plio_width,
-                'PLClockFreqMHz': pl_freq,
-                'Iterations': iterations,
-                'Target': target,
-                'PLMemory': pl_memory,
-                'EnablePLTiming': bool(enable_pl_timing),
-                'PLDataMoverMode': pl_data_mover_mode,
-                'Memory': device_info.get('Memory'),
-                'MaxMemTileInPorts': int(device_info['MaxMemTileInPorts']),
-                'MaxMemTileOutPorts': int(device_info['MaxMemTileOutPorts']),
-                'Optimize': optimize,
-                **({'MaxTiles': int(max_tiles)} if max_tiles is not None else {}),
-                **({'Effort': effort} if effort is not None else {}),
-                **({'ComputeDtype': compute_dtype} if compute_dtype else {}),
-            },
+            'AIEConfig': {key: value for key, value in given.items() if value is not None},
             'BatchSize': int(batch_size),
             'HLSConfig': {},
             'WriterConfig': {
@@ -238,9 +209,6 @@ class AIEBackend(Backend):
                 'WriteTar': write_tar,
             },
         }
-
-        normalize_pl_config(config['AIEConfig'])
-        return config
 
     def build(self, model, make_target='all', env=None, log_to_stdout=True, jobs=None):
         return self._aie_model(model).build(make_target=make_target, env=env, log_to_stdout=log_to_stdout, jobs=jobs)

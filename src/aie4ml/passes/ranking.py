@@ -65,15 +65,6 @@ TRADED = (('trade', False), ('memtile', False), ('copies', False), ('tiles', Fal
 UNTAKEN = (1,)  # the rank of a design a trade does not take (`Trade.rank`): past every one it takes
 
 
-def optimize_mode(ctx) -> str:
-    """The ranking AIEConfig `Optimize` asks for (`RANKING`)."""
-    mode = ctx.aie_config.get('Optimize', 'resource')
-    mode = ALIASES.get(mode, mode)
-    if mode not in MODES:
-        raise ValueError(f'AIEConfig Optimize={mode!r}; expected one of {list(MODES)}.')
-    return mode
-
-
 def step(cycles: int) -> int:
     """`cycles` on a geometric grid INTERVAL_TOLERANCE apart."""
     return int(math.log1p(cycles) / math.log1p(INTERVAL_TOLERANCE))

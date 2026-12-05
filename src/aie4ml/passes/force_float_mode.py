@@ -7,6 +7,7 @@ Testing pass that runs a quantized model through the float kernels.
 Activated by setting AIEConfig.ComputeDtype to 'bfloat16' or 'float32'.
 """
 
+from ..aie_config import configured
 from ..aie_types import FloatFormat, FloatIntent, QuantIntent
 from ..ir import get_backend_context
 from .base import AIEPass
@@ -26,7 +27,7 @@ class ForceFloatMode(AIEPass):
 
     def transform(self, model_or_ctx) -> bool:
         ctx = get_backend_context(model_or_ctx)
-        fmt_str = (ctx.aie_config.get('ComputeDtype') or '').lower()
+        fmt_str = configured(ctx, 'ComputeDtype')
         if not fmt_str:
             return False
 

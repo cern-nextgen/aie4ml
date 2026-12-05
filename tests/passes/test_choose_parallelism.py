@@ -8,13 +8,13 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from aie4ml.aie_config import EFFORT, configured
 from aie4ml.errors import ConfigRefused
 from aie4ml.frontends.onnx import from_onnx
 from aie4ml.op_impls import get_family_resolver_registry
 from aie4ml.op_impls.families.conv2d.conv2d import Conv2dOpImplVariant
 from aie4ml.passes import choose_parallelism, placement
 from aie4ml.passes.base import run_aie_passes
-from aie4ml.passes.budget import EFFORT, budget
 from aie4ml.passes.ranking import MODES, UNTAKEN, Trade
 from aie4ml.passes.resolve import logical_values, resolve_instance
 from aie4ml.passes.transport.collect import TransportCollector
@@ -389,9 +389,9 @@ def test_a_search_that_builds_nothing_says_whether_it_hit_a_limit(tmp_path, monk
 
 @pytest.mark.parametrize('effort', list(EFFORT))
 def test_effort_sets_every_budget_a_config_does_not_name(effort):
-    ctx = SimpleNamespace(aie_config={'Effort': effort, 'SearchBuilds': 3})
-    assert budget(ctx, 'SearchBuilds') == 3
-    assert [budget(ctx, name) for name in ('SearchTime', 'SearchRefusals', 'PlacerTime')] == [
+    ctx = SimpleNamespace(aie_config={'Effort': effort, 'SearchBuilds': 3}, device=None)
+    assert configured(ctx, 'SearchBuilds') == 3
+    assert [configured(ctx, name) for name in ('SearchTime', 'SearchRefusals', 'PlacerTime')] == [
         EFFORT[effort][name] for name in ('SearchTime', 'SearchRefusals', 'PlacerTime')
     ]
 
@@ -400,12 +400,14 @@ def test_effort_sets_every_budget_a_config_does_not_name(effort):
     'config, error',
     [
         ({'Effort': 'max'}, r"Effort='max'; expected one of \['quick', 'default', 'thorough'\]"),
-        ({'PlacerTime': 0}, 'PlacerTime=0 must be positive'),
+        ({'PlacerTime': 0}, 'PlacerTime=0 must be a positive number'),
+        ({'SearchBuild': 8}, r"no option 'SearchBuild'"),
+        ({'PlacerSeconds': 400}, 'replaced by PlacerTime'),
     ],
 )
-def test_an_effort_or_budget_out_of_range_is_an_error(config, error):
+def test_an_option_out_of_range_or_unknown_is_an_error(tmp_path, config, error):
     with pytest.raises(ValueError, match=error):
-        budget(SimpleNamespace(aie_config=config), 'PlacerTime')
+        lower(_dense_model(), tmp_path, part=PART, aie_config=config)
 
 
 def test_the_search_reports_each_design_as_it_goes(tmp_path, capsys):
