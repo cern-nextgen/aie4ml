@@ -183,13 +183,13 @@ def _flat(value: Any, path: str = '') -> Dict[str, Any]:
 
 @lru_cache(maxsize=None)
 def _sets_code(path: str, not_code: Tuple[str, ...]) -> bool:
-    return not any(_under(path, pattern) for pattern in not_code)
-
-
-def _under(path: str, pattern: str) -> bool:
-    """Whether `path` is `pattern` or inside it, a `*` standing for one name."""
-    parts, wanted = path.split('.'), pattern.split('.')
-    return len(parts) >= len(wanted) and all(fnmatch.fnmatchcase(p, w) for p, w in zip(parts, wanted))
+    """Whether `path` is no pattern of `not_code` nor inside one, a `*` standing for one name."""
+    parts = path.split('.')
+    for pattern in not_code:
+        wanted = pattern.split('.')
+        if len(parts) >= len(wanted) and all(fnmatch.fnmatchcase(p, w) for p, w in zip(parts, wanted)):
+            return False
+    return True
 
 
 def _canonical(value: Any) -> Any:

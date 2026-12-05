@@ -49,20 +49,20 @@ def resolve_project_name(model_path, model_proto, project_name: Optional[str]) -
 # ONNX bfloat16 and float8 e4m3fn, decoded here: onnx < 1.18 returns their raw bits, and reads a bfloat16 tensor's
 # `int32_data` even when it holds `raw_data`, leaving the array uninitialized.
 _NARROW_FLOATS = {16: (np.uint16, ml_dtypes.bfloat16), 17: (np.uint8, ml_dtypes.float8_e4m3fn)}
-FOUR_BIT = {21: 'uint4', 22: 'int4'}  # ONNX's 4-bit integers, which no AIE kernel computes in
+_FOUR_BIT = {21: 'uint4', 22: 'int4'}  # ONNX's 4-bit integers, which no AIE kernel computes in
 
 
-def four_bit(name: str, elem_type: int) -> ValueError:
-    return ValueError(
-        f'{name}: {FOUR_BIT[elem_type]} has no kernel, which compute in 8 bits and more; quantize it as int8, which '
-        'holds its values exactly.'
-    )
+def _refuse_four_bit(name: str, elem_type: int) -> None:
+    if elem_type in _FOUR_BIT:
+        raise ValueError(
+            f'{name}: {_FOUR_BIT[elem_type]} has no kernel, which compute in 8 bits and more; quantize it as int8, '
+            'which holds its values exactly.'
+        )
 
 
 def initializer_map(graph, numpy_helper) -> Dict[str, np.ndarray]:
     def values(init) -> np.ndarray:
-        if init.data_type in FOUR_BIT:
-            raise four_bit(init.name, init.data_type)
+        _refuse_four_bit(init.name, init.data_type)
         if init.data_type not in _NARROW_FLOATS:
             return np.asarray(numpy_helper.to_array(init))
         bits, dtype = _NARROW_FLOATS[init.data_type]
@@ -80,6 +80,7 @@ def input_maps(graph, initializer_names) -> Tuple[Dict[str, Tuple[int, ...]], Di
             continue
         shapes[value_info.name] = shape_from_value_info(value_info)
         elem_types[value_info.name] = value_info.type.tensor_type.elem_type
+        _refuse_four_bit(value_info.name, elem_types[value_info.name])
     return shapes, elem_types
 
 

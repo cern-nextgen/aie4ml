@@ -217,9 +217,9 @@ def resolve_bias_dtype(node, precision: Dict[str, AIEDataType]) -> AIEDataType:
                 f"{node.name}: {finer} bias values are finer than the accumulator's {frac} fraction bits (the input's "
                 "and the weights' summed); quantize the bias at the product of their scales."
             )
-    if bias_tensor is not None and bias_tensor.precision is not None:
-        bias_intent = to_quant_intent(bias_tensor.precision)
-        return AIEDataType(format='int32', frac=frac, rounding=bias_intent.rounding, saturation=bias_intent.saturation)
+        if bias_tensor.precision is not None:
+            intent = to_quant_intent(bias_tensor.precision)
+            return AIEDataType(format='int32', frac=frac, rounding=intent.rounding, saturation=intent.saturation)
     return AIEDataType(format='int32', frac=frac)
 
 

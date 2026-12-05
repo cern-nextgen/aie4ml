@@ -1358,12 +1358,12 @@ class _Search:
             return refusal
         return trial
 
-    def _failure(self, what: str, budget: Optional[str] = None) -> str:
-        """Why the search failed, `budget` the AIEConfig limit it reached, if any."""
+    def _failure(self, what: str, setting: Optional[str] = None) -> str:
+        """Why the search failed, `setting` the AIEConfig budget it reached, if any."""
         lines = [f'choose_parallelism ({self.mode}, MaxTiles={self.max_tiles}): {what}.']
-        if budget is not None:
+        if setting is not None:
             lines.append(
-                f'  A design may still exist: raise AIEConfig {budget}, or give some layers a parallelism directive '
+                f'  A design may still exist: raise AIEConfig {setting}, or give some layers a parallelism directive '
                 'to narrow the search.'
             )
         for name, messages in self.refusals.items():
@@ -1398,14 +1398,14 @@ def _best_buildable(searches: List[_Search], best: Optional[tuple] = None) -> Tu
             if search in left and search.fresh(left[search]):
                 shared = search.shared  # its graph's
                 if shared.built == builds or shared.refused == refusals:  # a better design of the graph may exist
-                    budget, what = (
+                    setting, what = (
                         ('SearchBuilds', f'{builds} designs built')
                         if shared.built == builds
                         else ('SearchRefusals', f'{refusals} designs refused once built')
                     )
-                    reached = f'search limit: {what} (AIEConfig {budget})'
+                    reached = f'search limit: {what} (AIEConfig {setting})'
                     shared.doubts.append(reached)
-                    limit = limit or SearchLimit(search._failure(reached, budget))
+                    limit = limit or SearchLimit(search._failure(reached, setting))
                     searches = [other for other in searches if other.shared is not shared]
                     continue
                 design, picks = left.pop(search)

@@ -629,8 +629,8 @@ def _check_stream_bank(node, config: DenseConfig, stream_in: bool, stream_out: b
     lhs = 3 * band * k * element_bytes(config.precision['lhs']) if stream_in else 0
     out = 2 * band * n * element_bytes(config.precision['output']) if stream_out else 0
     bias = n * element_bytes(config.precision['bias'])
-    chained = int(config.parallelism.cas_length) > 1
-    most = max(bias + lhs + (0 if chained else out), lhs + out if chained else 0)
+    # every kernel streams the LHS in; a chain's first holds the bias, its last the output bands
+    most = lhs + (max(bias, out) if int(config.parallelism.cas_length) > 1 else bias + out)
     if STREAM_STACK_BYTES + most > int(config.bank_mem_bytes):
         raise ConfigRefused(
             f'{node.name}: its stream bands and bias ({most} bytes) and its stack overflow the {config.bank_mem_bytes}'
