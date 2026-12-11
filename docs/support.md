@@ -7,11 +7,12 @@ back silently.
 
 Quantization is static and per tensor. Scales are powers of two, so rescaling is a shift.
 
-### Parallelism
+## Parallelism
 
-Each compute kernel that is not fused (Dense/MatMul, Conv2D, etc.) can span several AI Engine tiles. The compiler chooses every layer's split for the whole model at once, keeping the hand-overs between layers direct where it can and falling back to a memory tile
-where it must, or where a skip connection waits on two or more kernels (a direct hand-over holds two frames, a memory
-tile two more) (`AIEConfig`):
+Each compute kernel that is not fused (Dense/MatMul, Conv2D, etc.) can span several AI Engine tiles. The compiler
+chooses every layer's split for the whole model at once, keeping the hand-overs between layers direct where it can and
+falling back to a memory tile where it must, or where a skip connection waits on two or more kernels (a direct
+hand-over holds two frames, a memory tile two more) (`AIEConfig`):
 
 - `Optimize: 'resource'` (default) uses the fewest tiles that fit, then the fewest memory-tile hand-overs, then the
   lowest latency.
@@ -54,9 +55,9 @@ placement shares each can all be shared at once only placement tells, so on a cr
 better than they place: at most `SearchBuilds` designs are built (default 4), and the best of them is kept, not proven
 the best. A design a later check refuses once built takes none of those builds, but at most `SearchRefusals` (default
 64) are refused before the search stops the same way. A design placement finds no placement for within its time is
-cut as one it cannot place, and the design kept is then not proven the best. A rewrite that pays only in some designs (an attention head absorbing its
-projections, a residual sum fused into its Dense) is searched with and without, in every combination, the designs of
-every graph built in this one order, each graph within its own builds.
+cut as one it cannot place, and the design kept is then not proven the best. A rewrite that pays only in some designs
+(an attention head absorbing its projections, a residual sum fused into its Dense) is searched with and without, in
+every combination, the designs of every graph built in this one order, each graph within its own builds.
 
 `Effort` (`'quick'`, `'default'`, `'thorough'`) sets these budgets at once, `SearchTime` among them, the deterministic
 time of each of the search's own solves; a budget named beside it overrides it (hls4ml: `effort=`). The search prints
@@ -98,8 +99,8 @@ the same model with them builds that design again, place for place.
 - **Transposed operands**: an activation operand read through a Transpose of its last two axes (a Dense or MatMul
   input, a MatMul's right operand such as Kᵀ in Q·Kᵀ) is read as its producer stores it, a microtile at a time, and
   transposed in registers. It hands over without a memory tile where the producer writes the consumer's microtiles
-  (8×8 ones: AIE-MLv2's, and AIE-ML's where the design uses 8-row microtiles); otherwise a memory tile re-tiles it. AIE1 refuses it: its cores transpose 8- and
-  16-bit values at scalar speed.
+  (8×8 ones: AIE-MLv2's, and AIE-ML's where the design uses 8-row microtiles); otherwise a memory tile re-tiles it.
+  AIE1 refuses it: its cores transpose 8- and 16-bit values at scalar speed.
 - **Parallelism**: `cas_length` splits the reduction over a cascade chain; `cas_num` runs parallel chains over the
   output features (`contract: 'inner'`) or the rows (`'outer'`). What a directive leaves open, the compiler chooses for
   the whole model (`AIEConfig.Optimize`: `'resource'`, `'throughput'` or `'latency'`, see Parallelism above).
@@ -179,8 +180,8 @@ the linear layout rounds the mean to a whole code and needs |beta| < 1.
 int8 in, uint8 (Q8) or int16 (Q15) out, over the last axis, whose length must be a multiple of 8 (32 with
 `layout: 'linear'`). The default computes the exponential accurately (beta): the tiled layout on AIE-ML and
 AIE-MLv2 works in bf16 inside, within one code of float softmax for uint8 output and about 0.2% for int16; the
-linear layout and AIE1 use integer arithmetic and emit uint8 only. `approximation`
-selects a faster surrogate, which is accurate only for a model trained with it thus needs QAT (HCCS approx).
+linear layout and AIE1 use integer arithmetic and emit uint8 only. `approximation` selects a faster surrogate (HCCS),
+accurate only for a model trained with it (QAT).
 `cas_num` splits the rows.
 
 HCCS takes the trained `B`, `S` and `Dmax` (one set per Softmax) and scores each element `B - S*min(max - x, Dmax)` on
@@ -255,5 +256,5 @@ stream through it.
 - **hls4ml**: Keras 3 and QKeras v3 through hls4ml 1.4 (or the upstream commit in the README). Supported layers:
   Dense, Conv2D, DepthwiseConv2D, QConv2DBatchnorm, MaxPooling2D, Flatten, ReLU activations and LayerNormalization.
   A SeparableConv2D must be split into its depthwise and pointwise layers. Convert with `bit_exact=True`, as without
-  it hls4ml drops a trailing quantizer. (e.g., hls4ml rewrites a Dense on a rank-3 input into a PointwiseConv1D that loses
-  its weight quantizer under `bit_exact`); use the ONNX frontend for such models.
+  it hls4ml drops a trailing quantizer. hls4ml rewrites a Dense on a rank-3 input into a PointwiseConv1D that loses
+  its weight quantizer under `bit_exact`; use the ONNX frontend for such models.
