@@ -31,6 +31,8 @@ RETIRED = {
     'BatchSize': "AIEConfig.BatchSize is not read: the batch is the leading axis of the model's input (with hls4ml, "
     'convert_from_keras_model(batch_size=...)).',
     'PlacerSeconds': 'AIEConfig.PlacerSeconds is replaced by PlacerTime, the deterministic time a placement takes.',
+    'ComputeDtype': "AIEConfig.ComputeDtype is not read: the model's precisions are its own; convert a float model "
+    'through the ONNX frontend.',
 }
 
 
@@ -67,14 +69,8 @@ def _optimize(name: str, value: Any) -> str:
     return _one_of(MODES, ALIASES)(name, value)
 
 
-def _name(name: str, value: Any) -> str:
-    if not isinstance(value, str):
-        raise ValueError(f'AIEConfig.{name}={value!r} must be a name.')
-    return value.lower()
-
-
 # Each option: its default -- None where it has none (MaxTiles: the whole placement region; a search budget: its
-# Effort's; ComputeDtype: the model's own precisions) -- and what checks a value given, returning it as read.
+# Effort's) -- and what checks a value given, returning it as read.
 OPTIONS: Dict[str, Tuple[Any, Callable[[str, Any], Any]]] = {
     'Iterations': (8, _positive(Integral)),  # the inferences one run of the graph computes
     'Optimize': ('resource', _optimize),
@@ -85,7 +81,6 @@ OPTIONS: Dict[str, Tuple[Any, Callable[[str, Any], Any]]] = {
     'SearchBuilds': (None, _positive(Integral)),
     'SearchRefusals': (None, _positive(Integral)),
     'PlacerTime': (None, _positive(Real)),
-    'ComputeDtype': (None, _name),
     'Target': ('aie', _one_of(PL_TARGETS)),
     'PLMemory': ('uram', _one_of(PL_MEMORIES)),
     'PLDataMoverMode': ('benchmark', _one_of(PL_DATA_MOVER_MODES)),

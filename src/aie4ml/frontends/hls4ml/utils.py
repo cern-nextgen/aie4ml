@@ -9,14 +9,20 @@ from dataclasses import replace
 from typing import Any, Dict, Optional
 
 import numpy as np
-from hls4ml.model.types import PrecisionType
+from hls4ml.model.types import FixedPrecisionType, IntegerPrecisionType, PrecisionType
 
 from ...aie_types import QuantIntent, RoundingMode, SaturationMode
 from ...ir import LogicalIR, TensorVar
 from ..common import normalize_directives
 
 
-def _to_quant_intent(precision: PrecisionType) -> QuantIntent:
+def _to_quant_intent(precision: PrecisionType, name: str) -> QuantIntent:
+    """The fixed-point precision of `name`; any other is refused: float models go through the ONNX frontend."""
+    if not isinstance(precision, (FixedPrecisionType, IntegerPrecisionType)):
+        raise ValueError(
+            f'{name}: hls4ml precision {precision} is not fixed-point. The hls4ml frontend takes quantized models; '
+            'convert a float model through the ONNX frontend.'
+        )
     return QuantIntent(
         width=int(precision.width),
         frac=int(precision.fractional),
@@ -28,12 +34,7 @@ def _to_quant_intent(precision: PrecisionType) -> QuantIntent:
 
 def _precision_of(var) -> Optional[QuantIntent]:
     precision = getattr(getattr(var, 'type', None), 'precision', None)
-    if precision is None:
-        return None
-    try:
-        return _to_quant_intent(precision)
-    except Exception:
-        return None
+    return None if precision is None else _to_quant_intent(precision, var.name)
 
 
 def _get_post_activation_precision(layer, model) -> Optional[QuantIntent]:
@@ -62,10 +63,7 @@ def _get_post_activation_precision(layer, model) -> Optional[QuantIntent]:
         candidate_name = key[: -len('_result')]
         if candidate_name in existing_names:
             return None
-        try:
-            return _to_quant_intent(config.backend.convert_precision_string(val))
-        except Exception:
-            return None
+        return _to_quant_intent(config.backend.convert_precision_string(val), key)
     return None
 
 
@@ -106,7 +104,7 @@ def _create_weight_tensors(layer, graph: LogicalIR):
 
     # Dense: hls4ml pre-quantizes weights; Conv1D (from multi_dense): raw floats, need RND_CONV.
     hls_pre_quantized = layer.get_attr('weight_quantizer') is not None
-    raw_intent = _to_quant_intent(weight_precision)
+    raw_intent = _to_quant_intent(weight_precision, f'{layer.name}_weight')
     if hls_pre_quantized:
         weight_data, weight_intent = weight_var.data, raw_intent
     else:
@@ -130,7 +128,7 @@ def _create_weight_tensors(layer, graph: LogicalIR):
     bias_precision = getattr(bias_var.type, 'precision', None)
     if bias_precision is None:
         raise RuntimeError(f'Layer {layer.name}: bias has no precision metadata.')
-    bias_intent = _to_quant_intent(bias_precision)
+    bias_intent = _to_quant_intent(bias_precision, f'{layer.name}_bias')
 
     if hls_pre_quantized:
         bias_data = bias_var.data

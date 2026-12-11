@@ -403,6 +403,7 @@ def test_effort_sets_every_budget_a_config_does_not_name(effort):
         ({'PlacerTime': 0}, 'PlacerTime=0 must be a positive number'),
         ({'SearchBuild': 8}, r"no option 'SearchBuild'"),
         ({'PlacerSeconds': 400}, 'replaced by PlacerTime'),
+        ({'ComputeDtype': 'float'}, 'ComputeDtype is not read'),
     ],
 )
 def test_an_option_out_of_range_or_unknown_is_an_error(tmp_path, config, error):

@@ -69,8 +69,8 @@ each design it bounds, builds or refuses as it goes, with the seconds it has tak
 | `'default'` | 300 | 4 | 64 | 400 |
 | `'thorough'` | 1200 | 16 | 256 | 1600 |
 
-`AIEConfig` takes these options, `Iterations`, `ComputeDtype` and the PL ones ([PL integration](README_PL_integration.md)),
-beside the device's facts (`aie_devices.json`), which a key of the same name overrides; any other key is an error
+`AIEConfig` takes these options, `Iterations` and the PL ones ([PL integration](README_PL_integration.md)), beside the
+device's facts (`aie_devices.json`), which a key of the same name overrides; any other key is an error
 (`aie4ml.aie_config`).
 
 A layer's split can be fixed per layer (`LayerDirectives` in the ONNX config, or the hls4ml layer config); the
@@ -255,6 +255,7 @@ stream through it.
   bits, and int8 holds its values exactly.
 - **hls4ml**: Keras 3 and QKeras v3 through hls4ml 1.4 (or the upstream commit in the README). Supported layers:
   Dense, Conv2D, DepthwiseConv2D, QConv2DBatchnorm, MaxPooling2D, Flatten, ReLU activations and LayerNormalization.
+  Precisions must be fixed-point: a float model (float, bfloat16) goes through the ONNX frontend.
   A SeparableConv2D must be split into its depthwise and pointwise layers. Convert with `bit_exact=True`, as without
   it hls4ml drops a trailing quantizer. hls4ml rewrites a Dense on a rank-3 input into a PointwiseConv1D that loses
   its weight quantizer under `bit_exact`; use the ONNX frontend for such models.

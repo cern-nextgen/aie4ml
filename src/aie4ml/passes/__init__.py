@@ -6,7 +6,6 @@ from .fold_apply_alpha import FoldApplyAlpha
 from .fold_bias import FoldBias
 from .fold_scale import FoldScale
 from .fold_views import FoldViewOps
-from .force_float_mode import ForceFloatMode
 from .fuse_attention import FuseAttention, absorb_projections
 from .fuse_ops import FuseOps, fuse_residuals
 from .pack import PackKernelArtifacts
@@ -36,7 +35,6 @@ __all__ = [
     'FoldApplyAlpha',
     'FoldBias',
     'FoldScale',
-    'ForceFloatMode',
     'FoldViewOps',
     'CompactBufferRank',
     'ContiguousMemtileTiles',

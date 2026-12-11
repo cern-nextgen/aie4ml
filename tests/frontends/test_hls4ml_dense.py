@@ -385,6 +385,24 @@ def test_a_conversion_lowers_one_sample_unless_asked_for_more(tmp_path):
         assert logical.tensors[logical.input_tensor_names[0]].shape == (batch, 32)
 
 
+@pytest.mark.aie_ir
+def test_a_float_model_is_refused_for_the_onnx_frontend(tmp_path):
+    """The hls4ml frontend takes quantized models: a float precision is an error, never read as another."""
+    _np, hls4ml, keras, _qkeras = _imports()
+    model = keras.Sequential([keras.layers.Input((32,)), keras.layers.Dense(16, name='fc')])
+    cfg = hls4ml.utils.config_from_keras_model(model, granularity='model', default_precision='float')
+
+    def convert(**asked):
+        return hls4ml.converters.convert_from_keras_model(
+            model, hls_config=cfg, output_dir=str(tmp_path), project_name='f', backend='aie', **asked
+        )
+
+    with pytest.raises(ValueError, match='is not fixed-point.*ONNX frontend'):
+        convert()
+    with pytest.raises(ValueError, match='ComputeDtype is not read'):
+        convert(compute_dtype='float')
+
+
 def test_predict_forwards_every_simulator_option():
     """hls4ml's predict takes the options AIEModel.predict takes, with its defaults, and passes them on."""
     import inspect

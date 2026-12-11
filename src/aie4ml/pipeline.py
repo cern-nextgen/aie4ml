@@ -10,7 +10,6 @@ from .passes import (
     FoldBias,
     FoldScale,
     FoldViewOps,
-    ForceFloatMode,
     FuseAttention,
     FuseOps,
     LegalizeFanoutEntries,
@@ -27,7 +26,6 @@ from .passes import (
 )
 
 DEFAULT_PIPELINE = (
-    ForceFloatMode,
     FoldApplyAlpha,
     FoldBias,
     FoldScale,
