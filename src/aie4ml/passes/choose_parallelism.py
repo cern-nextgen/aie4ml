@@ -39,7 +39,6 @@ import json
 import logging
 import math
 import operator
-import time
 from collections import defaultdict
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
@@ -94,9 +93,6 @@ class _Design:
     def fallbacks(self) -> int:
         """How many of its layers resolve with a fallback kernel."""
         return sum(bool(_kernel(option)) for _, _, option in self.chosen)
-
-    def __str__(self) -> str:
-        return f'{self.tiles} tiles, latency {self.latency} cc, interval {self.interval} cc'
 
 
 class _LegFacts(NamedTuple):
@@ -318,9 +314,9 @@ def _refuse_unfused(ctx) -> None:
         )
 
 
-def _searches(ctx, mode: str, max_tiles: int, label: str, started: float) -> List['_Search']:
+def _searches(ctx, mode: str, max_tiles: int) -> List['_Search']:
     """One search of the graph per block height none of the others repeats (`_block_heights`)."""
-    shared = _Shared(logical_values(ctx.ir.logical), label, started)
+    shared = _Shared(logical_values(ctx.ir.logical))
     searches, programs, refusal = [], [], None
     for height in (None, *_block_heights(ctx)):
         search = _Search(ctx, mode, max_tiles, shared, height)
@@ -379,11 +375,10 @@ class ChooseParallelism(AIEPass):
             node.schedule = {}
         _refuse_unfused(ctx)
         print(
-            f"[aie4ml] Searching for a '{mode}' design within {max_tiles} AIE tiles at AIEConfig Effort "
-            f"'{configured(ctx, 'Effort')}'; this can take a minute...",
+            f"[aie4ml] Searching for a '{mode}' design within {max_tiles} AIE tiles "
+            f"(Effort '{configured(ctx, 'Effort')}')...",
             flush=True,
         )
-        started = time.monotonic()
         graphs = [(ctx, ())]
         for rewrite in SEARCHED_REWRITES:  # each on every graph so far: every combination of them
             for graph, rewrites in list(graphs):
@@ -392,13 +387,11 @@ class ChooseParallelism(AIEPass):
                     graphs.append((trial, (*rewrites, rewrite.__name__)))
         searched, failures = [], []  # each graph's searches, or why it has none
         for graph, rewrites in graphs:
-            label = f' (with {", ".join(rewrites)})' if rewrites else ''
             try:
-                searches = _searches(graph, mode, max_tiles, label, started)
+                searches = _searches(graph, mode, max_tiles)
             except ConfigRefused as failure:
                 failures.append((rewrites, failure))
                 continue
-            searches[0].shared.report(f'{len(searches)} search(es) set up')
             searched.append((graph, rewrites, searches))
         if not searched:
             (_, first), *rest = failures
@@ -421,21 +414,9 @@ class ChooseParallelism(AIEPass):
             f'{"" if not doubts else ", not proven the best: " + doubts[0]}.',
             flush=True,
         )
-        analytic = sorted(name for names in built.ir.physical.timing.get('analytic', {}).values() for name in names)
-        if analytic:
-            print(
-                f'[aie4ml] Timed by the analytic estimate, which no calibrated cost model backs: {", ".join(analytic)} '
-                '(why: aie_pipeline.json, timing).',
-                flush=True,
-            )
         traded = None  # by criterion, the fastest design's cycles and the design's, where a trade took it
         if design is not fastest[1]:
             traded = {name: [int(getattr(fastest[1], name)), int(getattr(design, name))] for name in PLACED[:2]}
-            change = ', '.join(f'{name} {to / was - 1:+.1%}' for name, (was, to) in traded.items())
-            print(
-                f'[aie4ml] Traded over the fastest design: {change} (AIEConfig Tradeoff=False keeps the fastest).',
-                flush=True,
-            )
         ctx.ir.optimizer = {
             'mode': mode,
             'max_tiles': max_tiles,
@@ -464,8 +445,6 @@ class _Shared:
     design ranking no better than one built, or that placement sees alike to one it refused."""
 
     values: Dict[str, Any]
-    label: str  # the graph's rewrites, in progress lines
-    started: float
     resolved: Dict[Any, Any] = field(default_factory=dict)
     own: Dict[Any, Any] = field(default_factory=dict)  # `_own_legs`, by kernels
     leg: Dict[Any, Any] = field(default_factory=dict)  # `_leg_facts`, by a leg and its two instances
@@ -487,9 +466,6 @@ class _Shared:
     doubts: List[str] = field(default_factory=list)  # why the design found may not be the best there is
     built: int = 0  # designs built, by the searches of every block height (AIEConfig SearchBuilds)
     refused: int = 0  # designs a check refused once built (AIEConfig SearchRefusals), which SearchBuilds does not count
-
-    def report(self, what: str) -> None:
-        print(f'[aie4ml] {time.monotonic() - self.started:7.0f} s  {what}{self.label}', flush=True)
 
 
 class _Search:
@@ -1207,11 +1183,8 @@ class _Search:
         ]
         picks = self._solve(alternatives, cuts)
         if picks is None:
-            shared.report('a search has no design left')
             return None
-        design = self._design(alternatives, picks)
-        shared.report(f'best design left: {design} at best')
-        return design, picks
+        return self._design(alternatives, picks), picks
 
     def fresh(self, found: Optional[Tuple[_Design, Dict[str, tuple]]]) -> bool:
         """Whether `found` (`bound`) is still the best design left: the designs cut since cut none alike to it -- a
@@ -1244,29 +1217,23 @@ class _Search:
                 self.cuts.append(_groups(alternatives, _keys(alternatives, picks, id), id))
             shared.unbuilt[str(built)] += 1
             shared.refused += 1
-            why = str(built).splitlines()[0]
-            shared.report(f'design refused once built ({shared.refused} of {self.refusal_limit}): {why}')
             return None
         shared.built += 1
-        built_of = f'design built ({shared.built} of {self.builds})'
         if isinstance(built, PlacementOutranked):  # no better than the best, nor is any design ranking no better
             shared.outranked.append(_keys(alternatives, picks, _alike))
             if not built.proven:
                 shared.doubts.append('a design was not shown to beat the best within AIEConfig PlacerTime')
-            shared.report(f'{built_of}: no placement of it beats the best')
             return None
         if isinstance(built, PlacementInfeasibleError):
             shared.unbuilt[str(built)] += 1
             shared.unplaced.append(_keys(alternatives, picks, _placed))
             if not built.proven:
                 shared.doubts.append('a design found no placement within AIEConfig PlacerTime')
-            shared.report(f'{built_of}: {str(built).splitlines()[0]}')
             return None
         # every design placed alike in each layer and costing no less places no better than this one
         shared.cut.append(_keys(alternatives, picks, _alike))
         placed = self._as_placed(bound, built)
         shared.placed.append((self, placed, built))
-        shared.report(f'{built_of}: {placed}')
         return placed, built
 
     def refused(self) -> ConfigRefused:

@@ -24,14 +24,15 @@ hand-over holds two frames, a memory tile two more) (`AIEConfig`):
 `'latency'` and `'throughput'` then trade: over the fastest design found, the search takes one whose latency is at
 most 5% higher where its interval is at least 5% lower and saves at least twice the share of latency it spends (in
 `'throughput'`, the two swapped), the one saving most for what it spends. It weighs the designs it placed already and
-builds more only within `SearchBuilds`. The lowering prints the trade it made; `Tradeoff: False` keeps the fastest.
+builds more only within `SearchBuilds`. `aie_pipeline.json` records the trade (`optimizer.traded`); `Tradeoff: False`
+keeps the fastest.
 
 All rank designs by their estimated cycles. Every generation ships a cost model calibrated against the AIE compiler
 and simulator (`aie4ml-calibrate`): each kernel's cycles from its compiled loops, a chain's from its cascade accesses,
 each hand-over's from its bytes and the setups fitted on that generation, composed over the placed design inference by
 inference. A kernel it does not cover (a variant not calibrated, Conv2D among them, a shape outside the fit, a kernel
-source changed since) takes the analytic estimate, its multiply-accumulates or loads, which only ranks: the lowering
-names those layers, and `aie_pipeline.json` (`timing.analytic`) says why.
+source changed since) takes the analytic estimate, its multiply-accumulates or loads, which only ranks:
+`aie_pipeline.json` (`timing.analytic`) names those layers and says why.
 
 `aie4ml-calibrate --target <part or platform> --variant <ids>` fits a generation's cost model where Vitis is installed:
 it compiles and simulates kernels of each variant, resuming from what its work directory measured before, and writes
@@ -60,8 +61,7 @@ cut as one it cannot place, and the design kept is then not proven the best. A r
 every combination, the designs of every graph built in this one order, each graph within its own builds.
 
 `Effort` (`'quick'`, `'default'`, `'thorough'`) sets these budgets at once, `SearchTime` among them, the deterministic
-time of each of the search's own solves; a budget named beside it overrides it (hls4ml: `effort=`). The search prints
-each design it bounds, builds or refuses as it goes, with the seconds it has taken.
+time of each of the search's own solves; a budget named beside it overrides it (hls4ml: `effort=`).
 
 | `Effort` | `SearchTime` | `SearchBuilds` | `SearchRefusals` | `PlacerTime` |
 |---|---|---|---|---|

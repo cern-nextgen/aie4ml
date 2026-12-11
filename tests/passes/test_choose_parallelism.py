@@ -409,12 +409,13 @@ def test_an_option_out_of_range_or_unknown_is_an_error(tmp_path, config, error):
         lower(_dense_model(), tmp_path, part=PART, aie_config=config)
 
 
-def test_the_search_reports_each_design_as_it_goes(tmp_path, capsys):
+def test_the_search_says_what_it_seeks_and_what_it_found(tmp_path, capsys):
     lower(_dense_model(), tmp_path, part=PART, aie_config={'Effort': 'quick'})
-    out = capsys.readouterr().out
-    assert "at AIEConfig Effort 'quick'" in out
-    assert ' s  best design left: ' in out
-    assert ' s  design built (1 of 2): ' in out
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith('[aie4ml]')]
+    assert len(lines) == 2
+    assert lines[0].startswith("[aie4ml] Searching for a 'resource' design within ")
+    assert lines[0].endswith("(Effort 'quick')...")
+    assert lines[1].startswith('[aie4ml] Design found: ')
 
 
 def test_an_error_that_is_not_a_refusal_stops_the_search(tmp_path, monkeypatch):
@@ -456,7 +457,7 @@ def _concat_search(tmp_path):
     run_aie_passes(
         ctx, [cls() for cls in DEFAULT_PIPELINE[: DEFAULT_PIPELINE.index(choose_parallelism.ChooseParallelism)]]
     )
-    shared = choose_parallelism._Shared(logical_values(ctx.ir.logical), '', 0.0)
+    shared = choose_parallelism._Shared(logical_values(ctx.ir.logical))
     search = choose_parallelism._Search(ctx, 'latency', 16, shared)
     return search, search._alternatives()
 
