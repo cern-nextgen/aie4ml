@@ -249,7 +249,7 @@ class LowerToAieIr(ModelOptimizerPass):
             stamp=config.get_config_value('Stamp'),
             custom_sources=dict(config.backend.get_custom_source()),
         )
-        return create_context(aie_cfg.get('Part') or config.get_config_value('Part'), aie_cfg, project_config)
+        return create_context(config.get_config_value('Part'), aie_cfg, project_config)
 
     def _map_op_type(self, layer) -> str:
         if layer.class_name == 'Merge':

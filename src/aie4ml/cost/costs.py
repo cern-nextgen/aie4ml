@@ -60,9 +60,7 @@ class Costs:
         return by_level
 
     def call(self, inst) -> Tuple[int, int]:
-        """One call of the instance's kernels at the point estimate: the latency it adds, from its first stage
-        starting to its last finishing, and its steady cycles per call as `design.timing` times its chains, no more
-        than that latency, which a chain's fill lengthens."""
+        """One call's latency, from its first stage starting to its last finishing, and its steady interval."""
         chain = self.chains(inst)['cycles'][0]
         return round(first_call(chain.timelines, chain.wrappers, self.link)), round(chain.interval(self.link))
 

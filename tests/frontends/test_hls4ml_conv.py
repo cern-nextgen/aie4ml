@@ -39,7 +39,6 @@ def lowered(tmp_path):
     hls_model = hls4ml.converters.convert_from_keras_model(
         model,
         backend='AIE',
-        io_type='io_parallel',
         output_dir=str(tmp_path / 'proj'),
         part=PART,
         hls_config=config,
@@ -104,7 +103,6 @@ def test_layers_without_bias_lower_with_only_their_operands(tmp_path):
     hls_model = hls4ml.converters.convert_from_keras_model(
         model,
         backend='AIE',
-        io_type='io_parallel',
         output_dir=str(tmp_path / 'proj'),
         part=PART,
         hls_config=config,
@@ -137,7 +135,6 @@ def _batchnorm_model(tmp_path, part):
     hls_model = hls4ml.converters.convert_from_keras_model(
         model,
         backend='AIE',
-        io_type='io_parallel',
         output_dir=str(tmp_path / 'proj'),
         part=part,
         hls_config=config,
@@ -221,7 +218,6 @@ def _pooled_model(tmp_path, part, relu_after_pool=False):
     hls_model = hls4ml.converters.convert_from_keras_model(
         model,
         backend='AIE',
-        io_type='io_parallel',
         output_dir=str(tmp_path / 'proj'),
         part=part,
         hls_config=config,
@@ -317,7 +313,6 @@ def test_hls4ml_int16_conv_matches_qkeras(tmp_path, part):
     hls_model = hls4ml.converters.convert_from_keras_model(
         model,
         backend='AIE',
-        io_type='io_parallel',
         output_dir=str(tmp_path / 'proj'),
         part=part,
         hls_config=config,
@@ -355,7 +350,6 @@ def test_a_transpose_into_a_conv_is_refused(tmp_path):
         hls4ml.converters.convert_from_keras_model(
             model,
             backend='AIE',
-            io_type='io_parallel',
             output_dir=str(tmp_path / 'proj'),
             part=PART,
             hls_config=config,
@@ -389,7 +383,6 @@ def test_a_transpose_into_a_flatten_is_refused(tmp_path):
         hls4ml.converters.convert_from_keras_model(
             model,
             backend='AIE',
-            io_type='io_parallel',
             output_dir=str(tmp_path / 'proj'),
             part=PART,
             hls_config=config,

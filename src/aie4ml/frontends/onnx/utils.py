@@ -49,7 +49,7 @@ def resolve_project_name(model_path, model_proto, project_name: Optional[str]) -
 # ONNX bfloat16 and float8 e4m3fn, decoded here: onnx < 1.18 returns their raw bits, and reads a bfloat16 tensor's
 # `int32_data` even when it holds `raw_data`, leaving the array uninitialized.
 _NARROW_FLOATS = {16: (np.uint16, ml_dtypes.bfloat16), 17: (np.uint8, ml_dtypes.float8_e4m3fn)}
-_FOUR_BIT = {21: 'uint4', 22: 'int4'}  # ONNX's 4-bit integers, which no AIE kernel computes in
+_FOUR_BIT = {21: 'uint4', 22: 'int4'}  # TensorProto.UINT4, INT4
 
 
 def _refuse_four_bit(name: str, elem_type: int) -> None:

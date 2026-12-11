@@ -63,8 +63,7 @@ UNBUILT = (ConfigRefused, NotImplementedError, SearchLimit)
 ROLES = {word: role for descriptor in DESCRIPTORS.values() for word, role in descriptor.roles.items()}
 FIT, VALIDATE, GROW = 16, 4, 8  # points per group and chain length: first fit and validation, and more per round
 BATCH = 8  # compile-only designs a compile takes at once: 21 s a kernel, against 51 alone (AIE-MLv2)
-# s a build may run before it is stopped as failed: chess's register allocation can iterate without end (AIE-ML
-# attention, under 25 min alone where it converges)
+# seconds before a build is stopped as failed: chess's register allocation can loop forever (AIE-ML attention)
 BUILD_LIMIT = 2 * 3600
 # Graph iterations simulated: their six output gaps hold whole periods of a pipeline whose outputs alternate every one,
 # two or three samples (ping-pong buffers), so their mean is the steady interval.
@@ -882,7 +881,6 @@ def _kernels(job, out: Path) -> Dict[str, Dict]:
 
 @contextlib.contextmanager
 def _limited(name: str):
-    """A build in a pool worker, stopped past `BUILD_LIMIT` (`_stop_builds`) and raised as failed."""
     stopped = threading.Event()
 
     def stop():
@@ -902,8 +900,8 @@ def _limited(name: str):
 
 
 def _stop_builds() -> None:
-    """Kill every process below this one, a pool worker: its build's. The compiler starts a session of its own, out of
-    any process group's reach, so each is stopped first, until none is left to fork or be orphaned."""
+    """Kill this pool worker's build. The compiler starts its own session, out of any process group's reach, so every
+    descendant is stopped first, until none is left to fork or be orphaned."""
     stopped = set()
     while found := _descendants(os.getpid()) - stopped:
         for pid in found:
@@ -916,7 +914,6 @@ def _stop_builds() -> None:
 
 
 def _descendants(root: int) -> set:
-    """The live processes below `root`."""
     children = defaultdict(list)
     for stat in Path('/proc').glob('[0-9]*/stat'):
         with contextlib.suppress(OSError):

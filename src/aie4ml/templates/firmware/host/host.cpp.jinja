@@ -264,14 +264,12 @@ int main(int argc, char* argv[])
     // ddr_pl_aie_datamover s_axilite arg indices: mem_in=0, mem_out=1, s_out_*={{ 2 }}..,
     // s_in_*=.., size_in={{ 2 + n_ifm + n_ofm }}, size_out={{ 3 + n_ifm + n_ofm }},
     // n_iter={{ 4 + n_ifm + n_ofm }}, cycles_*={{ ctr_base }}..{{ ctr_base + 6 }}.
-    uint64_t cycles_preload_done = read_u64_reg(datamover_khdl, {{ ctr_base }});
     uint64_t cycles_first_send   = read_u64_reg(datamover_khdl, {{ ctr_base + 1 }});
     uint64_t cycles_last_send    = read_u64_reg(datamover_khdl, {{ ctr_base + 2 }});
     uint64_t cycles_first_recv   = read_u64_reg(datamover_khdl, {{ ctr_base + 3 }});
     uint64_t cycles_last_recv    = read_u64_reg(datamover_khdl, {{ ctr_base + 4 }});
     uint64_t cycles_compute_done = read_u64_reg(datamover_khdl, {{ ctr_base + 5 }});
     uint64_t cycles_total        = read_u64_reg(datamover_khdl, {{ ctr_base + 6 }});
-    (void)cycles_preload_done;   // read for register-map completeness; no longer printed
 {% elif mode == 'memory_stream' %}
     // tick_gen s_axilite arg indices: 0-4 axis events, then the cycles_* output regs:
     //   5 cycles_first_send  6 cycles_last_send  7 cycles_first_recv  8 cycles_last_recv  9 cycles_total

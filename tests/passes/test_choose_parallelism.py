@@ -402,8 +402,6 @@ def test_effort_sets_every_budget_a_config_does_not_name(effort):
         ({'Effort': 'max'}, r"Effort='max'; expected one of \['quick', 'default', 'thorough'\]"),
         ({'PlacerTime': 0}, 'PlacerTime=0 must be a positive number'),
         ({'SearchBuild': 8}, r"no option 'SearchBuild'"),
-        ({'PlacerSeconds': 400}, 'replaced by PlacerTime'),
-        ({'ComputeDtype': 'float'}, 'ComputeDtype is not read'),
     ],
 )
 def test_an_option_out_of_range_or_unknown_is_an_error(tmp_path, config, error):
@@ -539,11 +537,6 @@ def test_of_designs_alike_the_one_sharing_the_most_buffers_ranks_best():
 def test_an_unknown_mode_is_refused(tmp_path):
     with pytest.raises(ValueError, match="Optimize='fast'"):
         lower(_wide_model(), tmp_path, part=PART, aie_config={'Optimize': 'fast'})
-
-
-def test_performance_is_the_former_name_of_throughput(tmp_path):
-    ctx = lower(_wide_model(), tmp_path, part=PART, aie_config={'Optimize': 'performance', 'MaxTiles': 8})
-    assert ctx.ir.optimizer['mode'] == 'throughput'
 
 
 def _encoder_model(tokens=16, features=64, ffn=128):

@@ -18,7 +18,7 @@ hand-over holds two frames, a memory tile two more) (`AIEConfig`):
   lowest latency.
 - `Optimize: 'throughput'` takes the lowest interval (the highest throughput), then the lowest latency (each within
   10%, which the estimate cannot tell apart), then the fewest memory-tile hand-overs and tiles, within `MaxTiles`
-  (default: the whole array). `'performance'`, its former name, still selects it.
+  (default: the whole array).
 - `Optimize: 'latency'` takes the lowest latency (first inference), then the lowest interval, likewise.
 
 `'latency'` and `'throughput'` then trade: over the fastest design found, the search takes one whose latency is at

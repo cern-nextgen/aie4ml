@@ -17,7 +17,6 @@ from ..common import normalize_directives
 
 
 def _to_quant_intent(precision: PrecisionType, name: str) -> QuantIntent:
-    """The fixed-point precision of `name`; any other is refused: float models go through the ONNX frontend."""
     if not isinstance(precision, (FixedPrecisionType, IntegerPrecisionType)):
         raise ValueError(
             f'{name}: hls4ml precision {precision} is not fixed-point. The hls4ml frontend takes quantized models; '
@@ -32,9 +31,8 @@ def _to_quant_intent(precision: PrecisionType, name: str) -> QuantIntent:
     )
 
 
-def _precision_of(var) -> Optional[QuantIntent]:
-    precision = getattr(getattr(var, 'type', None), 'precision', None)
-    return None if precision is None else _to_quant_intent(precision, var.name)
+def _precision_of(var) -> QuantIntent:
+    return _to_quant_intent(var.type.precision, var.name)
 
 
 def _get_post_activation_precision(layer, model) -> Optional[QuantIntent]:
@@ -42,17 +40,14 @@ def _get_post_activation_precision(layer, model) -> Optional[QuantIntent]:
     trailing QActivation before lowering, leaving the output_var at accumulator precision.
     """
     config = model.config
-    lnp = getattr(config, 'layer_name_precision', {})
+    lnp = config.layer_name_precision
     linear_key = f'{layer.name.lower()}_linear_result'
     if linear_key not in lnp:
         return None
 
     existing_names = {lr.name.lower() for lr in model.get_layers()}
     keys = list(lnp.keys())
-    try:
-        start = keys.index(linear_key)
-    except ValueError:
-        return None
+    start = keys.index(linear_key)
 
     for key in keys[start + 1 :]:
         if not key.endswith('_result'):

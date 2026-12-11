@@ -100,11 +100,17 @@ def test_a_part_named_in_any_case_is_emitted_as_amd_spells_it():
         assert resolve_device(name, {})[0].platform == 'xcvp2802-vsva5601-2MHP-e-S'
 
 
-def test_the_batch_is_the_model_inputs_leading_axis(tmp_path):
-    with pytest.raises(ValueError, match='AIEConfig.BatchSize is not read'):
-        from_onnx(
-            _dense_model(), {'Part': AIE1_PART, 'AIEConfig': {'BatchSize': 8}}, output_dir=tmp_path, project_name='p'
-        )
+@pytest.mark.parametrize(
+    'config, error',
+    [
+        ({'Part': AIE1_PART, 'LayerDirective': {}}, "no key 'LayerDirective'"),
+        ({'AIEConfig': {'Part': AIE1_PART}}, 'names no Part'),
+        ({'Part': AIE1_PART, 'AIEConfig': {'Part': AIE1_PART}}, 'beside AIEConfig'),
+    ],
+)
+def test_a_config_key_out_of_place_is_an_error(tmp_path, config, error):
+    with pytest.raises(ValueError, match=error):
+        from_onnx(_dense_model(), config, output_dir=tmp_path, project_name='p')
 
 
 def _resolve_dense(model, tmp_path, *, part=AIE1_PART, directives=None):

@@ -62,8 +62,7 @@ PART_HELP = (
 
 
 def device_keys() -> frozenset:
-    """The facts the catalog gives a device, which a configuration may override by name, and the placement region's
-    first column (ColumnStart), which only a configuration gives."""
+    """The keys a configuration may set as device facts: the catalog's, and ColumnStart."""
     catalog = load_device_catalog()
     entries = [*catalog['generations'].values(), *catalog['parts'].values(), *catalog['platforms'].values()]
     return frozenset({'AIECompilerTarget', 'Part', 'ColumnStart', *(key for entry in entries for key in entry)})

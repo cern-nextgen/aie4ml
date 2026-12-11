@@ -33,6 +33,8 @@ from .utils import (
     node_name as onnx_node_name,
 )
 
+CONFIG_KEYS = ('Part', 'AIEConfig', 'LayerDirectives')
+
 
 def lower_onnx_model(
     model_or_path,
@@ -54,9 +56,12 @@ def lower_onnx_model(
     graph_proto = model_proto.graph
 
     resolved_project_name = resolve_project_name(model_path, model_proto, project_name)
+    unknown = sorted(set(config) - set(CONFIG_KEYS))
+    if unknown:
+        raise ValueError(f'the config has no key {", ".join(map(repr, unknown))}; its keys: {", ".join(CONFIG_KEYS)}.')
     aie_config = config.get('AIEConfig', {}) or {}
     backend = create_context(
-        aie_config.get('Part') or config.get('Part'),
+        config.get('Part'),
         aie_config,
         ProjectConfig(Path(output_dir), resolved_project_name, stamp, dict(custom_sources or {})),
     )

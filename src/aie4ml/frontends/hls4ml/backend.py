@@ -13,7 +13,6 @@ from hls4ml.model.optimizer import layer_optimizer, model_optimizer
 from hls4ml.model.optimizer.optimizer import ModelOptimizerPass
 from hls4ml.writer import get_writer
 
-from ...aie_config import RETIRED
 from ...ir import get_backend_context
 from ...model import AIEModel
 from ...passes.base import run_pass
@@ -180,12 +179,7 @@ class AIEBackend(Backend):
         optimize=None,
         max_tiles=None,
         effort=None,
-        **rest,
     ):
-        """The configuration of an AIE project on `part`: the AIEConfig options and device facts given, every other one
-        its default (`aie_config.OPTIONS`) or the catalog's, which names the part (`device_catalog.resolve_device`)."""
-        if 'compute_dtype' in rest:
-            raise ValueError(RETIRED['ComputeDtype'])
         given = {
             'PLIOWidthBits': plio_width_bits,
             'PLClockFreqMHz': pl_clock_freq_mhz,

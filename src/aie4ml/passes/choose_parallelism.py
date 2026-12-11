@@ -319,8 +319,7 @@ def _refuse_unfused(ctx) -> None:
 
 
 def _searches(ctx, mode: str, max_tiles: int, label: str, started: float) -> List['_Search']:
-    """The searches of the graph in `ctx`, one per block height none of the others repeats (`_block_heights`); `label`
-    names the graph in their progress lines, timed from `started` (`_Shared.report`)."""
+    """One search of the graph per block height none of the others repeats (`_block_heights`)."""
     shared = _Shared(logical_values(ctx.ir.logical), label, started)
     searches, programs, refusal = [], [], None
     for height in (None, *_block_heights(ctx)):
@@ -465,8 +464,8 @@ class _Shared:
     design ranking no better than one built, or that placement sees alike to one it refused."""
 
     values: Dict[str, Any]
-    label: str  # the graph's, in its progress lines: its rewrites
-    started: float  # when the pass began, by `time.monotonic`
+    label: str  # the graph's rewrites, in progress lines
+    started: float
     resolved: Dict[Any, Any] = field(default_factory=dict)
     own: Dict[Any, Any] = field(default_factory=dict)  # `_own_legs`, by kernels
     leg: Dict[Any, Any] = field(default_factory=dict)  # `_leg_facts`, by a leg and its two instances
@@ -490,7 +489,6 @@ class _Shared:
     refused: int = 0  # designs a check refused once built (AIEConfig SearchRefusals), which SearchBuilds does not count
 
     def report(self, what: str) -> None:
-        """A line of the search's progress: the seconds since the pass began, and what the searches of the graph did."""
         print(f'[aie4ml] {time.monotonic() - self.started:7.0f} s  {what}{self.label}', flush=True)
 
 
@@ -1344,7 +1342,6 @@ class _Search:
         return trial
 
     def _failure(self, what: str, setting: Optional[str] = None) -> str:
-        """Why the search failed, `setting` the AIEConfig budget it reached, if any."""
         lines = [f'choose_parallelism ({self.mode}, MaxTiles={self.max_tiles}): {what}.']
         if setting is not None:
             lines.append(

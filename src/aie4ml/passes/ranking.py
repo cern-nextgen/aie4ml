@@ -52,7 +52,6 @@ MODES = tuple(RANKING)
 # what of a design its placement decides -- its copies (`PhysicalIR.estimate`), the latency and interval simulated
 # along it (`PhysicalIR.timing`) -- the rest of a ranking being its kernels' alone
 PLACED = ('latency', 'interval', 'copies')
-ALIASES = {'performance': 'throughput'}  # the mode's former name
 INTERVAL_TOLERANCE = 0.1  # cycle estimates this close the search cannot tell apart
 # The largest weight one solve ranks several criteria by at once (`solve_ranked`): beyond it, they take a solve each.
 MAX_WEIGHT = 10**9

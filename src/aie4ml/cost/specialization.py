@@ -183,7 +183,6 @@ def _flat(value: Any, path: str = '') -> Dict[str, Any]:
 
 @lru_cache(maxsize=None)
 def _sets_code(path: str, not_code: Tuple[str, ...]) -> bool:
-    """Whether `path` is no pattern of `not_code` nor inside one, a `*` standing for one name."""
     parts = path.split('.')
     for pattern in not_code:
         wanted = pattern.split('.')

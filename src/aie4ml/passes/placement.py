@@ -149,8 +149,7 @@ class PlacementInfeasibleError(ConfigRefused):
 
 
 class PlacementUnpacked(PlacementInfeasibleError):
-    """Raised before the placer searches, where the ops do not even pack in the array: a check's refusal, which the
-    design search counts as one, not as a build."""
+    """The ops do not even pack in the array: refused before the placer searches, as a check refuses, not a build."""
 
 
 class PlacementOutranked(ConfigRefused):

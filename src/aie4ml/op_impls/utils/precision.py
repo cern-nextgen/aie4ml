@@ -201,9 +201,7 @@ def resolve_operand_precision(node, device) -> tuple[Dict[str, AIEDataType], str
 
 
 def resolve_bias_dtype(node, precision: Dict[str, AIEDataType]) -> AIEDataType:
-    """The bias as the accumulator it seeds holds it, at the products' fraction bits: an error where a value lies
-    finer, which a kernel would round off -- the model's to quantize at the product of its input's and weights'
-    scales."""
+    """The bias at the products' fraction bits, as the accumulator it seeds holds it; a finer one is an error."""
     is_float = precision['lhs'].format in FLOAT_FORMATS
     if is_float:
         return AIEDataType(format='float32', frac=0)

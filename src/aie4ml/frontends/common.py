@@ -22,10 +22,10 @@ LAYER_NODE_SUFFIX = '_aie'  # a layer's node is `<layer>_aie`
 
 
 def create_context(part: Any, aie_config: Dict[str, Any], project_config: ProjectConfig) -> AIEBackendContext:
-    """A model's backend context: the device `part` names, and its AIE configuration completed from the device
-    catalog, checked (`aie_config.check`)."""
     if not part:
-        raise KeyError('the config names no Part (or AIEConfig.Part).')
+        raise ValueError('the config names no Part.')
+    if 'Part' in aie_config:
+        raise ValueError('name the Part beside AIEConfig, not in it.')
     device, merged = resolve_device(part, aie_config)
     merged['Part'] = str(part)
     check(merged, device)

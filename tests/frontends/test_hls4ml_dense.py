@@ -221,16 +221,6 @@ def test_aie_compile_x86_sim_nd_input(tmp_path: Path, input_shape):
     np.testing.assert_equal(y_ref, y_aie)
 
 
-# Future TODO
-#
-# @pytest.mark.aie_ir
-# @pytest.mark.requires_vitis
-# @pytest.mark.slow
-# def test_aie_build_and_hw_sim(...):
-#     aie_model.build()
-#
-
-
 @pytest.mark.aie_ir
 def test_a_permute_between_dense_layers_converts(tmp_path):
     """hls4ml leaves a Keras Permute's data_format unset: its permutation is over the batchless axes, the
@@ -391,16 +381,10 @@ def test_a_float_model_is_refused_for_the_onnx_frontend(tmp_path):
     _np, hls4ml, keras, _qkeras = _imports()
     model = keras.Sequential([keras.layers.Input((32,)), keras.layers.Dense(16, name='fc')])
     cfg = hls4ml.utils.config_from_keras_model(model, granularity='model', default_precision='float')
-
-    def convert(**asked):
-        return hls4ml.converters.convert_from_keras_model(
-            model, hls_config=cfg, output_dir=str(tmp_path), project_name='f', backend='aie', **asked
-        )
-
     with pytest.raises(ValueError, match='is not fixed-point.*ONNX frontend'):
-        convert()
-    with pytest.raises(ValueError, match='ComputeDtype is not read'):
-        convert(compute_dtype='float')
+        hls4ml.converters.convert_from_keras_model(
+            model, hls_config=cfg, output_dir=str(tmp_path), project_name='f', backend='aie'
+        )
 
 
 def test_predict_forwards_every_simulator_option():

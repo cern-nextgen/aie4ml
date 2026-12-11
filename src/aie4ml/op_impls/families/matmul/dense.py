@@ -622,7 +622,7 @@ STREAM_STACK_BYTES = 2048 + STACK_BANK_RESERVED_BYTES - 1024
 def _check_stream_bank(node, config: DenseConfig, stream_in: bool, stream_out: bool) -> None:
     """A stream kernel keeps its bands in static arrays (dense_bias_relu_stream.cpp), in its stack's bank beside the
     stack, ADF's system data and, in a chain's first kernel, the bias: a streamed LHS's two raw bands and its re-tiled
-    one, an emitted output's two bands (measured: AIE1's 4 KB of output bands at N=512 fail the mapper)."""
+    one, an emitted output's two bands."""
     band = 2 * int(config.microtiling.microtile_m)
     k = int(config.io_views[input_tensor_for_role(node, 'lhs').name].tile_inner)
     n = int(config.io_views[node.outputs[0].name].tile_inner)
